@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'model_manager.dart' show DownloadCancelled, DownloadProgress;
+import 'windows_nvidia.dart';
 
 /// One NVIDIA runtime component taken from its PyPI wheel.
 class _Wheel {
@@ -67,6 +68,13 @@ class GpuManager extends ChangeNotifier {
     packDir = Directory(p.join(support.path, 'gpu'));
     if (!supported) return;
     try {
+      if (Platform.isWindows) {
+        final sample = await sampleWindowsNvidia();
+        gpuName = sample?.name;
+        driverVersion = sample?.driver;
+        memoryTotalMB = sample?.totalMiB;
+        return;
+      }
       final r = await Process.run('nvidia-smi',
           ['--query-gpu=name,driver_version,memory.total', '--format=csv,noheader,nounits']);
       if (r.exitCode == 0) {
@@ -77,8 +85,9 @@ class GpuManager extends ChangeNotifier {
       }
     } catch (_) {
       // No NVIDIA driver.
+    } finally {
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   List<_Wheel> get _wheels => Platform.isWindows

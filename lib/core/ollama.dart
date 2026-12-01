@@ -169,6 +169,8 @@ class OllamaManager extends ChangeNotifier {
       if (Platform.isWindows) ...[
         if (env['LOCALAPPDATA'] != null) p.join(env['LOCALAPPDATA']!, 'Programs', 'Ollama', 'ollama.exe'),
         if (env['ProgramFiles'] != null) p.join(env['ProgramFiles']!, 'Ollama', 'ollama.exe'),
+        for (final dir in (env['PATH'] ?? '').split(';').map((s) => s.trim().replaceAll('"', '')))
+          if (p.isAbsolute(dir)) p.join(dir, 'ollama.exe'),
       ] else ...[
         '/usr/local/bin/ollama',
         '/usr/bin/ollama',
@@ -178,8 +180,9 @@ class OllamaManager extends ChangeNotifier {
     for (final c in candidates) {
       if (await File(c).exists()) return c;
     }
+    if (Platform.isWindows) return null;
     try {
-      final r = await Process.run(Platform.isWindows ? 'where' : 'which', ['ollama']);
+      final r = await Process.run('which', ['ollama']);
       final first = r.stdout
           .toString()
           .split(RegExp(r'[\r\n]+'))

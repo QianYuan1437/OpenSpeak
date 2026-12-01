@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'gpu.dart';
+import 'windows_nvidia.dart';
 
 /// Samples OpenSpeak's own resource use for the performance card: process
 /// CPU and memory, and NVIDIA GPU load/memory. Sampling only runs while a
@@ -65,13 +66,22 @@ class PerfMonitor extends ChangeNotifier {
     }
     _lastCpu = cpu;
     _lastWall = now;
-    // nvidia-smi is a separate process; poll it less often.
+    // GPU metrics change slowly enough to sample every other tick.
     if (gpu.available && _ticks++ % 2 == 0) await _sampleGpu();
     notifyListeners();
   }
 
   Future<void> _sampleGpu() async {
     try {
+      if (Platform.isWindows) {
+        final sample = await sampleWindowsNvidia();
+        if (sample != null) {
+          gpuUtil = sample.utilization;
+          gpuMemUsedMB = sample.usedMiB;
+          gpuMemTotalMB = sample.totalMiB;
+        }
+        return;
+      }
       final r = await Process.run('nvidia-smi',
           ['--query-gpu=utilization.gpu,memory.used,memory.total', '--format=csv,noheader,nounits']);
       if (r.exitCode != 0) return;

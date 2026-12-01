@@ -114,7 +114,7 @@ class GpuCard extends StatelessWidget {
   }
 
   static Future<void> _restart() async {
-    await Process.start(Platform.resolvedExecutable, const [], mode: ProcessStartMode.detached);
+    await Process.start(Platform.resolvedExecutable, [if (Platform.isWindows) '--restart'], mode: ProcessStartMode.detached);
     exit(0);
   }
 }
