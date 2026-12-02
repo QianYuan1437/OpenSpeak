@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'audio_capture.dart' show isDesktop;
 import 'model_manager.dart' show DownloadCancelled, DownloadProgress;
+import 'native_bridge.dart';
 import 'net.dart';
 import 'settings.dart';
 
@@ -245,13 +246,14 @@ class OllamaManager extends ChangeNotifier {
         if (managed) 'OLLAMA_MODELS': p.join(settings.ollamaDir, 'models'),
         if (apiBase.port != 11434) 'OLLAMA_HOST': '127.0.0.1:${apiBase.port}',
       };
-      await Process.start(
-        path,
-        ['serve'],
-        mode: ProcessStartMode.detached,
-        environment: env,
-        workingDirectory: p.dirname(path),
-      );
+      if (Platform.isWindows) {
+        // A detached console server has no console for its inference workers
+        // to inherit. Give the service a hidden console shared by its children.
+        await NativeBridge.instance.startOllama(path, {...Platform.environment, ...env});
+      } else {
+        await Process.start(path, ['serve'], mode: ProcessStartMode.detached,
+            environment: env, workingDirectory: p.dirname(path));
+      }
       for (var i = 0; i < 60; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 500));
         if (await _version() != null) {

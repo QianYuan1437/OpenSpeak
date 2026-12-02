@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -177,6 +178,7 @@ void main() {
     test('Ollama: a dropped connection is retried once', () async {
       var calls = 0;
       final client = MockClient((req) async {
+        if (req.method == 'GET') return http.Response('{"models":[]}', 200);
         if (++calls == 1) throw http.ClientException('Connection closed before full header was received');
         return http.Response.bytes(utf8.encode('{"message":{"content":"好的。"}}'), 200);
       });
@@ -184,6 +186,47 @@ void main() {
           .refine('好的', const LlmConfig(api: LlmApi.openai, baseUrl: 'http://127.0.0.1:11434/v1', model: 'm', ollama: true));
       expect(out, '好的。');
       expect(calls, 2);
+    });
+
+    test('quit unloads only local models first loaded by this session', () async {
+      final requests = <http.Request>[];
+      final client = MockClient((req) async {
+        if (req.method == 'GET') return http.Response('{"models":[{"name":"shared:latest"}]}', 200);
+        return http.Response('{}', 200);
+      });
+      final refiner = LlmRefiner(client: client);
+      for (final (base, model) in [
+        ('http://localhost:11434/v1', 'shared'),
+        ('http://localhost:11434/v1', 'mine'),
+        ('http://localhost:11434/v1', 'mine'),
+        ('http://other-machine:11434/v1', 'remote'),
+      ]) {
+        await refiner.warmUp(LlmConfig(api: LlmApi.openai, baseUrl: base, model: model, ollama: true));
+      }
+      await refiner.close(unloadClient: MockClient((req) async {
+        requests.add(req);
+        return http.Response('{}', 200);
+      }));
+      expect(requests.single.url.toString(), 'http://localhost:11434/api/generate');
+      expect(jsonDecode(requests.single.body), {'model': 'mine', 'keep_alive': 0});
+    });
+
+    test('quit during the residency check does not start a late warm-up', () async {
+      final started = Completer<void>();
+      final result = Completer<http.Response>();
+      final methods = <String>[];
+      final refiner = LlmRefiner(client: MockClient((req) async {
+        methods.add(req.method);
+        started.complete();
+        return result.future;
+      }));
+      final warm = refiner.warmUp(const LlmConfig(
+          api: LlmApi.openai, baseUrl: 'http://localhost:11434', model: 'model', ollama: true));
+      await started.future;
+      await refiner.close();
+      result.complete(http.Response('{"models":[]}', 200));
+      await warm;
+      expect(methods, ['GET']);
     });
 
     test('Anthropic request and answer', () async {

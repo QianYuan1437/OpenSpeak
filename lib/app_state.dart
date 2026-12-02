@@ -16,6 +16,6 @@ late final Updater updater;
 late final OllamaManager ollama;
 
 /// CI passes the build name (e.g. 0.1.0-dev.12) via --dart-define.
-const kAppVersion = String.fromEnvironment('OPENSPEAK_VERSION', defaultValue: '0.1.0');
+const kAppVersion = String.fromEnvironment('OPENSPEAK_VERSION', defaultValue: '0.1.4');
 const kRepo = 'QianYuan1437/OpenSpeak';
 const kRepoUrl = 'https://github.com/$kRepo';

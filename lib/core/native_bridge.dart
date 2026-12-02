@@ -45,6 +45,12 @@ class NativeBridge {
 
   // Desktop -----------------------------------------------------------------
 
+  Future<void> startOllama(String executable, Map<String, String> environment) {
+    final keys = environment.keys.toList()..sort((a, b) => a.toUpperCase().compareTo(b.toUpperCase()));
+    final entries = [for (final key in keys) '$key=${environment[key]}'];
+    return _ch.invokeMethod<void>('startOllama', {'exe': executable, 'environment': entries});
+  }
+
   Future<bool> registerHotkey(Hotkey h) async =>
       await _call<bool>('registerHotkey', h.toJson()) ?? false;
 

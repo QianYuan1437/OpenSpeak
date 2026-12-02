@@ -133,7 +133,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final local = llmProviderById(settings.llmProvider).local;
     final model = settings.endpointOf(settings.llmProvider).model;
     final s = ollama.status;
-    final bad = local && s != OllamaStatus.running && s != OllamaStatus.unknown;
+    final onDemand = s == OllamaStatus.stopped && settings.ollamaAutoStart;
+    final bad = local && !onDemand && s != OllamaStatus.running && s != OllamaStatus.unknown;
     final missingModel = local && s == OllamaStatus.running && !ollama.hasModel(model);
     return InfoChip(
       icon: Icons.auto_fix_high_rounded,

@@ -40,6 +40,7 @@ class DesktopShell with WindowListener, TrayListener {
   }
 
   DictationState? _trayState;
+  bool _quitting = false;
 
   Future<void> _initTray() async {
     await trayManager.setIcon(
@@ -98,7 +99,9 @@ class DesktopShell with WindowListener, TrayListener {
       case 'toggle':
         await dictation.toggle(external: true);
       case 'quit':
-        await dictation.capture.stop();
+        if (_quitting) return;
+        _quitting = true;
+        await Future.wait([dictation.llm.close(), dictation.capture.stop()]);
         await trayManager.destroy();
         await windowManager.setPreventClose(false);
         await windowManager.destroy();

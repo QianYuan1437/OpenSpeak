@@ -342,6 +342,10 @@ bool _onlyDeletes(String input, String output) {
 class LlmRefiner {
   LlmRefiner({http.Client? client}) : _client = client ?? IOClient(_httpClient());
   final http.Client _client;
+  bool _closed = false;
+  bool get closed => _closed;
+  final _loadedHere = <(Uri, String)>{};
+  final _checking = <(Uri, String), Future<bool>>{};
 
   static HttpClient _httpClient() => HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
@@ -408,6 +412,7 @@ class LlmRefiner {
               {'role': 'user', 'content': user},
             ],
           }),
+          model: c.model.trim(),
         ).timeout(c.timeout);
       } else if (c.api == LlmApi.anthropic) {
         res = await _client
@@ -493,8 +498,18 @@ class LlmRefiner {
 
   /// POST to a local service; a connection that drops before any answer
   /// (e.g. a kept-alive socket Ollama closed meanwhile) is tried once more.
-  Future<http.Response> _postRetrying(Uri url, String body) async {
+  Future<http.Response> _postRetrying(Uri url, String body, {required String model}) async {
+    if (_closed) throw const LlmException('OpenSpeak is closing');
+    final endpoint = url.resolve('generate');
+    final key = (endpoint, model);
+    if (const {'localhost', '127.0.0.1', '::1', '0.0.0.0'}.contains(url.host) && !_loadedHere.contains(key)) {
+      final check = _checking.putIfAbsent(key, () => _modelWasAbsent(endpoint, model));
+      final absent = await check;
+      if (identical(_checking[key], check)) _checking.remove(key);
+      if (absent && !_closed) _loadedHere.add(key);
+    }
     for (var i = 0;; i++) {
+      if (_closed) throw const LlmException('OpenSpeak is closing');
       try {
         return await _client.post(url, headers: {'content-type': 'application/json'}, body: body);
       } on http.ClientException {
@@ -503,6 +518,44 @@ class LlmRefiner {
         if (i > 0) rethrow;
       }
       await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+  }
+
+  /// Leave pre-existing models on shared Ollama servers under their owner's
+  /// control. If the server cannot report residency, do not claim the model.
+  Future<bool> _modelWasAbsent(Uri endpoint, String model) async {
+    try {
+      final url = endpoint.resolve('ps');
+      final r = await _client.get(url).timeout(const Duration(seconds: 2));
+      if (r.statusCode != 200) return false;
+      final models = (jsonDecode(r.body) as Map)['models'] as List;
+      final canonical = model.split('/').last.contains(':') ? model : '$model:latest';
+      return !models.any((m) => m['name'] == model || m['name'] == canonical);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Cancel in-flight inference before sending unload requests on a fresh
+  /// connection. Unloading releases VRAM and leaves the model files on disk.
+  Future<void> close({http.Client? unloadClient}) async {
+    if (_closed) return;
+    _closed = true;
+    _client.close();
+    final client = unloadClient ?? IOClient(_httpClient());
+    try {
+      await Future.wait(_loadedHere.map((key) async {
+        final (url, model) = key;
+        try {
+          await client.post(url, headers: {'content-type': 'application/json'},
+              body: jsonEncode({'model': model, 'keep_alive': 0})).timeout(const Duration(seconds: 5));
+        } catch (_) {
+          // The service may have stopped before OpenSpeak.
+        }
+      }));
+    } finally {
+      client.close();
+      _loadedHere.clear();
     }
   }
 
@@ -517,6 +570,7 @@ class LlmRefiner {
       await _postRetrying(
         Uri.parse('$base/api/generate'),
         jsonEncode({'model': c.model.trim(), 'think': false, 'keep_alive': ollamaKeepAlive, 'options': ollamaOptions}),
+        model: c.model.trim(),
       ).timeout(const Duration(minutes: 3));
     } catch (_) {}
   }

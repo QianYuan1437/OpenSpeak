@@ -123,7 +123,6 @@ class Dictation extends ChangeNotifier {
     });
     if (isDesktop) await applyHotkey();
     unawaited(ensureModel());
-    warmUpLlm();
     unawaited(_checkOllamaAtStart());
   }
 
@@ -134,7 +133,11 @@ class Dictation extends ChangeNotifier {
   Future<void> _checkOllamaAtStart() async {
     if (!_usesOllama) return;
     await Future<void>.delayed(const Duration(seconds: 3));
-    if (await ollama.ensureRunning()) return;
+    await ollama.refresh();
+    if (ollama.status == OllamaStatus.running ||
+        (ollama.status == OllamaStatus.stopped && settings.ollamaAutoStart)) {
+      return;
+    }
     _messages.add(_ollamaHint());
   }
 
@@ -419,7 +422,7 @@ class Dictation extends ChangeNotifier {
     late final Future<void> run;
     run = () async {
       try {
-        if (await ollama.ensureRunning()) await llm.warmUp(settings.llmConfig);
+        if (!llm.closed && await ollama.ensureRunning()) await llm.warmUp(settings.llmConfig);
       } finally {
         if (identical(_warming, run)) _warming = null;
       }

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -92,6 +93,38 @@ INPUT KeyInput(WORD vk, bool up) {
   return in;
 }
 
+// Give Ollama an actual hidden console. DETACHED_PROCESS and CREATE_NO_WINDOW
+// both leave its console-subsystem workers free to create visible consoles.
+DWORD StartOllama(const flutter::EncodableMap& args) {
+  const std::filesystem::path exe(Utf8ToWide(GetString(args, "exe")));
+  const auto it = args.find(flutter::EncodableValue("environment"));
+  if (!exe.is_absolute() || _wcsicmp(exe.filename().c_str(), L"ollama.exe") != 0 ||
+      it == args.end()) return ERROR_INVALID_PARAMETER;
+  const auto* entries = std::get_if<flutter::EncodableList>(&it->second);
+  if (!entries || entries->empty()) return ERROR_INVALID_PARAMETER;
+  std::vector<wchar_t> env;
+  for (const auto& entry : *entries) {
+    const auto* text = std::get_if<std::string>(&entry);
+    if (!text) return ERROR_INVALID_PARAMETER;
+    const auto line = Utf8ToWide(*text);
+    env.insert(env.end(), line.begin(), line.end());
+    env.push_back(L'\0');
+  }
+  env.push_back(L'\0');
+  std::wstring command = L"\"" + exe.wstring() + L"\" serve";
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  startup.dwFlags = STARTF_USESHOWWINDOW;
+  startup.wShowWindow = SW_HIDE;
+  PROCESS_INFORMATION process{};
+  if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE,
+                      CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT, env.data(),
+                      exe.parent_path().c_str(), &startup, &process)) return GetLastError();
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  return ERROR_SUCCESS;
+}
+
 }  // namespace
 
 OpenSpeakNative::OpenSpeakNative(flutter::BinaryMessenger* messenger, HWND window)
@@ -114,7 +147,11 @@ void OpenSpeakNative::OnMethodCall(
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
   const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
   const std::string& method = call.method_name();
-  if (method == "registerHotkey" && args) {
+  if (method == "startOllama" && args) {
+    const DWORD error = StartOllama(*args);
+    if (error == ERROR_SUCCESS) result->Success();
+    else result->Error("startOllama", "CreateProcessW: " + std::to_string(error));
+  } else if (method == "registerHotkey" && args) {
     result->Success(flutter::EncodableValue(RegisterHotkey(*args)));
   } else if (method == "unregisterHotkey") {
     UnregisterHotkey();
