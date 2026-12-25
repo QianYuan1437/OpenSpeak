@@ -42,8 +42,8 @@ Name: "{app}\profile"; Flags: uninsneveruninstall
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "\profile\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Explicit, local migration sources are read only at installation time.
 ; They are never compiled into the setup program or removed on uninstall.
-Source: "{param:IMPORTPROFILE}\*"; DestDir: "{app}\profile"; Flags: external recursesubdirs createallsubdirs onlyifdoesntexist uninsneveruninstall; Check: ImportProfile
-Source: "{param:IMPORTOLLAMA}\*"; DestDir: "{app}\profile\Ollama"; Flags: external recursesubdirs createallsubdirs onlyifdoesntexist uninsneveruninstall; Check: ImportOllama
+Source: "{code:ImportRoot|IMPORTPROFILE}\*"; DestDir: "{app}\profile"; Flags: external skipifsourcedoesntexist recursesubdirs createallsubdirs onlyifdoesntexist uninsneveruninstall; Check: ImportProfile
+Source: "{code:ImportRoot|IMPORTOLLAMA}\*"; DestDir: "{app}\profile\Ollama"; Flags: external skipifsourcedoesntexist recursesubdirs createallsubdirs onlyifdoesntexist uninsneveruninstall; Check: ImportOllama
 
 [Icons]
 Name: "{group}\OpenSpeak"; Filename: "{app}\openspeak.exe"
@@ -71,4 +71,15 @@ begin
   Source := ExpandConstant('{param:IMPORTOLLAMA}');
   Result := (Source <> '') and FileExists(AddBackslash(Source) + '.openspeak-ollama')
     and FileExists(AddBackslash(Source) + 'ollama.exe');
+end;
+
+// Inno Setup estimates external sizes before evaluating per-file checks.
+// Never let an absent parameter turn a recursive wildcard into a drive scan.
+function ImportRoot(Param: String): String;
+begin
+  Result := ExpandConstant('{tmp}\openspeak-no-import');
+  if (Param = 'IMPORTPROFILE') and ImportProfile then
+    Result := ExpandConstant('{param:IMPORTPROFILE}')
+  else if (Param = 'IMPORTOLLAMA') and ImportOllama then
+    Result := ExpandConstant('{param:IMPORTOLLAMA}');
 end;
