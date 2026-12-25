@@ -17,12 +17,12 @@ class DesktopShell with WindowListener, TrayListener {
 
   static Future<void> init({required bool show}) async {
     await windowManager.ensureInitialized();
-    const options = WindowOptions(
-      size: Size(1000, 700),
-      minimumSize: Size(760, 540),
+    final options = WindowOptions(
+      size: const Size(1000, 700),
+      minimumSize: const Size(760, 540),
       center: true,
       title: 'OpenSpeak',
-      titleBarStyle: TitleBarStyle.normal,
+      titleBarStyle: Platform.isWindows ? TitleBarStyle.hidden : TitleBarStyle.normal,
     );
     await windowManager.waitUntilReadyToShow(options, () async {
       if (show) {
@@ -75,6 +75,24 @@ class DesktopShell with WindowListener, TrayListener {
           : (Platform.isWindows ? 'assets/tray/tray.ico' : 'assets/tray/tray.png'));
     }
   }
+
+  static final maximized = ValueNotifier(false);
+
+  static Future<void> minimize() => settings.minimizeToTray ? windowManager.hide() : windowManager.minimize();
+
+  @override
+  void onWindowMinimize() {
+    if (settings.minimizeToTray && !dictation.pillMode) windowManager.hide();
+  }
+
+  @override
+  void onWindowMaximize() => maximized.value = true;
+
+  @override
+  void onWindowUnmaximize() => maximized.value = false;
+
+  @override
+  void onWindowRestore() async => maximized.value = await windowManager.isMaximized();
 
   static Future<void> showMain() async {
     if (await windowManager.isMinimized()) await windowManager.restore();

@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show Size;
 import 'package:record/record.dart' show InputDevice;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'asr_engine.dart';
 import 'audio_capture.dart';
@@ -17,6 +16,7 @@ import 'native_bridge.dart';
 import 'ollama.dart';
 import 'settings.dart';
 import 'text_output.dart';
+import 'storage.dart';
 import 'text_refiner.dart';
 
 enum DictationState { idle, loading, listening, processing, error }
@@ -83,6 +83,13 @@ class Dictation extends ChangeNotifier {
   String transcript = '';
   String? loadedModelId;
   String? loadedProvider;
+
+  /// Do not report the previous model's backend while switching or after a failure.
+  String? get currentProvider =>
+      loadedModelId != null && loadedModelId == currentModel?.id &&
+      state != DictationState.loading && state != DictationState.error ? loadedProvider : null;
+
+  bool get recognizing => state == DictationState.processing && !refining;
   int? loadMs;
 
   /// Timing of the most recent utterance (for the performance card).
@@ -175,7 +182,13 @@ class Dictation extends ChangeNotifier {
         loadedProvider == provider) {
       return;
     }
-    if (_loading != null) return _loading!.future;
+    if (isActive) return;
+    final loading = _loading;
+    if (loading != null) {
+      await loading.future;
+      if (currentModel?.id != loadedModelId && state != DictationState.error) await ensureModel();
+      return;
+    }
     final done = _loading = Completer<void>();
     state = DictationState.loading;
     error = null;
@@ -200,7 +213,7 @@ class Dictation extends ChangeNotifier {
       }
       state = DictationState.idle;
     } catch (e) {
-      loadedModelId = null;
+      loadedModelId = loadedProvider = null;
       error = '$e';
       state = DictationState.error;
       if (provider == 'cuda') {
@@ -211,7 +224,7 @@ class Dictation extends ChangeNotifier {
         return ensureModel(force: true);
       }
     } finally {
-      _loading = null;
+      if (identical(_loading, done)) _loading = null;
       if (!done.isCompleted) done.complete();
       notifyListeners();
     }
@@ -321,7 +334,7 @@ class Dictation extends ChangeNotifier {
       return;
     }
     await ensureModel();
-    if (!engine.isLoaded) {
+    if (!engine.isLoaded || loadedModelId != currentModel?.id) {
       _fail(error ?? 'model not loaded');
       return;
     }
@@ -571,8 +584,7 @@ class Dictation extends ChangeNotifier {
   static const _historyKey = 'openspeak.history.v1';
 
   Future<void> _loadHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_historyKey);
+    final raw = await AppStorage.read(_historyKey);
     if (raw == null) return;
     try {
       history
@@ -600,8 +612,7 @@ class Dictation extends ChangeNotifier {
   }
 
   Future<void> _saveHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_historyKey, jsonEncode(history.map((h) => h.toJson()).toList()));
+    await AppStorage.write(_historyKey, jsonEncode(history.map((h) => h.toJson()).toList()));
   }
 
   @override

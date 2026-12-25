@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'audio_capture.dart';
+import 'storage.dart';
 import 'text_refiner.dart';
 
 enum TriggerMode { hold, toggle }
@@ -63,7 +63,6 @@ class Hotkey {
 /// Persistent user preferences (one JSON blob in shared_preferences).
 class Settings extends ChangeNotifier {
   static const _key = 'openspeak.settings.v1';
-  late SharedPreferences _prefs;
 
   String modelId = 'sense-voice-int8';
   String? deviceId;
@@ -93,6 +92,7 @@ class Settings extends ChangeNotifier {
   double pillOpacity = 0.8;
   /// Start in the tray when opened manually (sign-in autostart always does).
   bool startHidden = false;
+  bool minimizeToTray = false;
   bool autoCheckUpdates = true;
 
   /// App version of the previous launch ('' before the first one).
@@ -185,8 +185,7 @@ class Settings extends ChangeNotifier {
       math.max(1, math.min(4, Platform.numberOfProcessors ~/ 2));
 
   Future<void> load() async {
-    _prefs = await SharedPreferences.getInstance();
-    final raw = _prefs.getString(_key);
+    final raw = await AppStorage.read(_key);
     if (raw == null) {
       firstRun = true;
       return;
@@ -214,6 +213,7 @@ class Settings extends ChangeNotifier {
       pillPosition = m['pillPosition'] as String? ?? pillPosition;
       pillOpacity = (m['pillOpacity'] as num?)?.toDouble() ?? pillOpacity;
       startHidden = m['startHidden'] as bool? ?? startHidden;
+      minimizeToTray = m['minimizeToTray'] as bool? ?? minimizeToTray;
       autoCheckUpdates = m['autoCheckUpdates'] as bool? ?? autoCheckUpdates;
       lastRunVersion = m['lastRunVersion'] as String? ?? '';
       // v1 "start hidden" also covered sign-in autostart and was easy to turn
@@ -251,7 +251,7 @@ class Settings extends ChangeNotifier {
   Future<void> update(void Function(Settings s) change) async {
     change(this);
     notifyListeners();
-    await _prefs.setString(_key, jsonEncode(_toJson()));
+    await AppStorage.write(_key, jsonEncode(_toJson()));
   }
 
   Map<String, Object?> _toJson() => {
@@ -276,6 +276,7 @@ class Settings extends ChangeNotifier {
         'pillPosition': pillPosition,
         'pillOpacity': pillOpacity,
         'startHidden': startHidden,
+        'minimizeToTray': minimizeToTray,
         'autoCheckUpdates': autoCheckUpdates,
         'lastRunVersion': lastRunVersion,
         'prefsVersion': _prefsVersion,

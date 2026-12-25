@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -10,6 +11,7 @@ import 'core/model_manager.dart';
 import 'core/ollama.dart';
 import 'core/perf_monitor.dart';
 import 'core/settings.dart';
+import 'core/storage.dart';
 import 'core/updater.dart';
 import 'ui/desktop_shell.dart';
 import 'ui/home_shell.dart';
@@ -21,8 +23,24 @@ import 'ui/theme.dart';
 /// `--hidden` (used by start-at-sign-in) starts in the tray.
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows) {
+    AppStorage.windows = await AppStorage.open(Platform.resolvedExecutable);
+  }
   settings = Settings();
   await settings.load();
+  final profile = AppStorage.windows;
+  if (profile != null) {
+    final dir = profile.ollamaDir;
+    final installed = OllamaManager.owns(dir) && await File(OllamaManager.managedExe(dir)).exists();
+    final pending = settings.ollamaPendingDir.isNotEmpty && OllamaManager.owns(dir) && !installed;
+    if (settings.ollamaDir != (installed ? dir : '') || settings.ollamaPendingDir != (pending ? dir : '')) {
+      await settings.update((s) {
+        s.ollamaDir = installed ? dir : '';
+        s.ollamaPendingDir = pending ? dir : '';
+        if (!pending) s.ollamaPendingModel = '';
+      });
+    }
+  }
   L.apply(settings.uiLanguage);
   models = ModelManager();
   await models.init();
@@ -33,7 +51,8 @@ Future<void> main(List<String> args) async {
   perf = PerfMonitor(gpu);
   updater = Updater(kRepo, kAppVersion);
   final installGpu = args.contains('--install-gpu') && gpu.available && !gpu.ready;
-  if (installGpu) {
+  if (installGpu || args.contains('--runtime')) {
+    HomeShell.showRuntime = true;
     HomeShell.initialPage = 3;
   }
   if (isDesktop) {

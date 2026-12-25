@@ -87,9 +87,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           children: [
             _statusChips(context, spec),
             if (!installed) _noModelCard(context, spec),
-            _recorderCard(context, installed),
-            if (Platform.isAndroid) _bubbleCard(context),
-            _transcriptCard(context),
+            if (installed && !Platform.isAndroid)
+              LayoutBuilder(builder: (_, constraints) {
+                final wide = constraints.maxWidth >= 720;
+                final recorder = _recorderCard(context, installed);
+                final transcript = _transcriptCard(context);
+                if (!wide) {
+                  return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [recorder, const SizedBox(height: 14), transcript]);
+                }
+                return IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SizedBox(width: 278, child: recorder),
+                  const SizedBox(width: 14),
+                  Expanded(child: transcript),
+                ]));
+              })
+            else ...[
+              if (installed) _recorderCard(context, installed),
+              if (Platform.isAndroid) _bubbleCard(context),
+              _transcriptCard(context),
+            ],
             const PerfCard(),
           ],
         );
@@ -101,11 +118,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final scheme = Theme.of(context).colorScheme;
     final dev = dictation.activeDevice;
     final brand = dictation.activeBrand;
-    final gpuOn = dictation.loadedProvider == 'cuda';
+    final gpuOn = dictation.currentProvider == 'cuda';
     return Wrap(spacing: 8, runSpacing: 8, children: [
       InfoChip(
         icon: Icons.memory_rounded,
-        label: '${spec?.name ?? '-'} · ${gpuOn ? 'GPU' : 'CPU'}',
+        label: spec == null || !models.isInstalled(spec)
+            ? t('选择识别模型', 'Choose a model')
+            : '${spec.name} · ${dictation.currentProvider?.toUpperCase() ?? t('待加载', 'Pending')}',
         color: gpuOn ? Colors.green : null,
         onTap: widget.onOpenModels,
       ),
@@ -138,7 +157,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final missingModel = local && s == OllamaStatus.running && !ollama.hasModel(model);
     return InfoChip(
       icon: Icons.auto_fix_high_rounded,
-      label: bad
+      label: model.isEmpty ? t('请选择 AI 模型', 'Choose an AI model') : bad
           ? switch (s) {
               OllamaStatus.missing => t('AI 优化不可用：未安装 Ollama', 'AI off: Ollama not installed'),
               OllamaStatus.stopped => t('AI 优化不可用：Ollama 未运行', 'AI off: Ollama not running'),
@@ -146,8 +165,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             }
           : missingModel
               ? t('AI 优化不可用：未下载 $model', 'AI off: $model not downloaded')
-              : 'AI · $model',
-      color: bad || missingModel ? Theme.of(context).colorScheme.error : Colors.green,
+              : onDemand ? t('AI · 按需启动', 'AI · On demand') : 'AI · $model',
+      color: bad || missingModel || model.isEmpty ? Theme.of(context).colorScheme.error : Colors.green,
       onTap: widget.onOpenRefine,
     );
   }
@@ -225,9 +244,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-        child: Column(children: [
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           MicButton(
-            size: 120,
+            size: 94,
             onTap: installed ? () => dictation.toggle() : widget.onOpenModels,
             onLongPressStart: installed && Platform.isAndroid ? () => dictation.start() : null,
             onLongPressEnd: installed && Platform.isAndroid ? () => dictation.stop() : null,
@@ -235,8 +254,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 150),
             child: s == DictationState.listening
-                ? LevelBars(key: const ValueKey('bars'), bars: 32, height: 26, color: kListening)
-                : const SizedBox(key: ValueKey('nobars'), height: 26),
+                ? LevelBars(key: const ValueKey('bars'), bars: 22, height: 22, color: kListening)
+                : Text(s == DictationState.idle ? t('点击麦克风开始听写', 'Tap the mic to dictate') : '',
+                    key: const ValueKey('nobars'), textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
           ),
           const SizedBox(height: 8),
           Text(hint, textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant)),
@@ -331,7 +352,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       children: [
         TextField(
           controller: _text,
-          minLines: 5,
+          minLines: 7,
           maxLines: 14,
           onChanged: (v) {
             dictation.setTranscript(v);
@@ -340,8 +361,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           },
           style: const TextStyle(fontSize: 15, height: 1.6),
           decoration: InputDecoration(
-            hintText: t('在这里点击麦克风说话，文字会出现在这里；在其他应用中用快捷键说话，文字会直接输入到那个应用。',
-                'Dictate here with the mic button, or use the hotkey in any other app to type there directly.'),
+            hintText: t('听写结果会显示在这里，可直接编辑或复制。',
+                'Your transcript will appear here. You can edit or copy it.'),
             hintMaxLines: 3,
           ),
         ),

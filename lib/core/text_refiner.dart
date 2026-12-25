@@ -362,7 +362,7 @@ class LlmRefiner {
   static const ollamaOptions = {'temperature': 0, 'num_ctx': 4096};
 
   static String _ollamaBase(String baseUrl) =>
-      baseUrl.trim().replaceFirst(RegExp(r'/+$'), '').replaceFirst(RegExp(r'/v1$'), '');
+      ollamaEndpoint(baseUrl)?.toString() ?? '';
 
   String systemPrompt(LlmConfig c) {
     final base = switch (c.mode) {
@@ -398,6 +398,7 @@ class LlmRefiner {
     final http.Response res;
     try {
       if (c.ollama) {
+        if (ollamaEndpoint(base) == null) throw const LlmException('Ollama 地址无效 / Invalid Ollama URL');
         res = await _postRetrying(
           Uri.parse('${_ollamaBase(base)}/api/chat'),
           jsonEncode({

@@ -216,7 +216,7 @@ class _KeyCap extends StatelessWidget {
         color: Theme.of(context).inputDecorationTheme.fillColor,
         borderRadius: BorderRadius.circular(6),
         border: Border(
-          bottom: BorderSide(color: scheme.outlineVariant, width: 2),
+          bottom: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5), width: 2),
           top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
           left: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
           right: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),

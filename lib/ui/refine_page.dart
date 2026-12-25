@@ -78,12 +78,18 @@ class _RefinePageState extends State<RefinePage> {
   Timer? _recheck;
 
   void _saveEndpoint() {
+    final changed = settings.llmConfig.baseUrl != _url.text.trim();
+    if (changed) {
+      _models = null;
+      if (settings.llmProvider == 'ollama') ollama.resetConnection();
+    }
+    _testMsg = null;
     settings.update(
       (s) =>
           s.setEndpoint(s.llmProvider, baseUrl: _url.text.trim(), model: _model.text.trim(), apiKey: _key.text.trim()),
     );
     // A new Ollama address or model: re-check once typing pauses.
-    if (llmProviderById(settings.llmProvider).local) {
+    if (changed && llmProviderById(settings.llmProvider).local) {
       _recheck?.cancel();
       _recheck = Timer(const Duration(milliseconds: 800), ollama.refresh);
     }
@@ -109,6 +115,9 @@ class _RefinePageState extends State<RefinePage> {
     });
     final sw = Stopwatch()..start();
     try {
+      if (settings.llmProvider == 'ollama' && !await ollama.ensureRunning()) {
+        throw LlmException(t('请检查 Ollama 地址和启动状态', 'Check the Ollama URL and service'));
+      }
       // Generous timeout: the first request may have to load a local model.
       final out = await dictation.llm.refine(
         '我们明天在见，记得把文档发到GitHub上。',
@@ -129,10 +138,24 @@ class _RefinePageState extends State<RefinePage> {
       _testMsg = null;
     });
     try {
-      _models = await dictation.llm.listModels(settings.llmConfig);
+      if (settings.llmProvider == 'ollama') {
+        await ollama.refresh();
+        if (ollama.status != OllamaStatus.running) {
+          throw LlmException(t('请先启动或连接 Ollama', 'Start or connect to Ollama first'));
+        }
+        _models = ollama.models;
+      } else {
+        final config = settings.llmConfig;
+        final names = await dictation.llm.listModels(config);
+        if (config.baseUrl != settings.llmConfig.baseUrl) {
+          if (mounted) setState(() => _testing = false);
+          return;
+        }
+        _models = names;
+      }
       _testOk = true;
       if (_models!.isEmpty) {
-        _testMsg = t('没有可用模型。Ollama 可先运行：ollama pull qwen2.5:3b', 'No models. For Ollama run: ollama pull qwen2.5:3b');
+        _testMsg = t('没有找到模型', 'No models found');
       }
     } on LlmException catch (e) {
       _models = null;
@@ -155,14 +178,7 @@ class _RefinePageState extends State<RefinePage> {
           title: t('优化', 'Refine'),
           maxWidth: 1180,
           children: [
-            Text(
-              t(
-                '每次听写的结果都会先经过这里的处理再输出：先用离线规则纠正和清理，再（可选）交给 AI 改正同音错别字。AI 出错或超时会自动输出规则处理后的结果。',
-                'Every dictation passes through here before it is typed: offline rules first, then (optionally) an AI pass that fixes homophone typos. If the AI fails or times out, the rule result is used.',
-              ),
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-            TwoColumn(left: [tryIt, rules], right: [ai, dict], narrow: [tryIt, rules, ai, dict]),
+            TwoColumn(left: [ai, dict], right: [tryIt, rules], narrow: [ai, tryIt, rules, dict], minWidth: 800),
           ],
         );
       },
@@ -493,6 +509,8 @@ class _RefinePageState extends State<RefinePage> {
     final scheme = Theme.of(context).colorScheme;
     final p = llmProviderById(settings.llmProvider);
     final on = settings.llmEnabled;
+    final names = p.local ? ollama.models : _models ?? const <String>[];
+    final busy = ollama.installing || ollama.starting || ollama.pulling != null;
     const dense = InputDecoration(isDense: true, border: OutlineInputBorder());
     return SectionCard(
       title: t('AI 纠错与润色', 'AI correction'),
@@ -503,7 +521,7 @@ class _RefinePageState extends State<RefinePage> {
           await settings.update((s) => s.llmEnabled = v);
           if (!v || !p.local) return;
           await ollama.refresh();
-          if (ollama.status == OllamaStatus.missing && context.mounted) {
+          if (ollama.status == OllamaStatus.missing && ollama.pendingDir == null && context.mounted) {
             await _installDialog(context);
           } else {
             dictation.warmUpLlm(force: true);
@@ -513,8 +531,8 @@ class _RefinePageState extends State<RefinePage> {
       children: [
         Text(
           t(
-            '用大语言模型根据上下文改正同音字、错别字和标点。推荐在本机运行 Ollama，文字不出本机；也可使用云端服务。',
-            'A language model fixes homophones, typos and punctuation from context. Ollama runs on this machine so text stays local; cloud services also work.',
+            '先应用离线规则，再由 AI 纠错。连接失败或超时时保留规则处理结果。',
+            'AI runs after offline rules. If the service fails or times out, the offline result is kept.',
           ),
           style: TextStyle(color: scheme.onSurfaceVariant),
         ),
@@ -533,8 +551,7 @@ class _RefinePageState extends State<RefinePage> {
             },
           ),
         ),
-        if (p.local) _ollamaPanel(context),
-        if (!p.local)
+        if (!p.local || (!ollama.isLocal && ollama.endpoint != null))
           Container(
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(10),
@@ -562,6 +579,7 @@ class _RefinePageState extends State<RefinePage> {
         const SizedBox(height: 4),
         TextField(
           controller: _url,
+          enabled: !p.local || !busy,
           decoration: dense.copyWith(labelText: t('接口地址', 'Base URL'), hintText: 'https://…/v1'),
           onChanged: (_) => _saveEndpoint(),
         ),
@@ -571,16 +589,18 @@ class _RefinePageState extends State<RefinePage> {
             Expanded(
               child: TextField(
                 controller: _model,
+                enabled: !p.local || !busy,
                 decoration: dense.copyWith(labelText: t('模型', 'Model')),
                 onChanged: (_) => _saveEndpoint(),
               ),
             ),
             const SizedBox(width: 8),
-            _models != null && _models!.isNotEmpty
+            names.isNotEmpty
                 ? PopupMenuButton<String>(
                     tooltip: t('选择模型', 'Pick a model'),
+                    enabled: !p.local || !busy,
                     icon: const Icon(Icons.arrow_drop_down_circle_outlined),
-                    itemBuilder: (_) => [for (final m in _models!) PopupMenuItem(value: m, child: Text(m))],
+                    itemBuilder: (_) => [for (final m in names) PopupMenuItem(value: m, child: Text(m))],
                     onSelected: (m) {
                       _model.text = m;
                       _saveEndpoint();
@@ -594,6 +614,15 @@ class _RefinePageState extends State<RefinePage> {
           ],
         ),
         const SizedBox(height: 10),
+        if (p.local) _ollamaPanel(context),
+        if (p.local && ollama.canStart && ollama.exe != null)
+          SettingRow(
+            title: t('听写时按需启动', 'Start on demand'),
+            trailing: Switch(
+              value: settings.ollamaAutoStart,
+              onChanged: (v) => settings.update((s) => s.ollamaAutoStart = v),
+            ),
+          ),
         if (!p.local)
           TextField(
             controller: _key,
@@ -713,7 +742,7 @@ class _RefinePageState extends State<RefinePage> {
   Widget _ollamaPanel(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final s = ollama.status;
-    final model = _model.text.trim().isEmpty ? kRecommendedOllamaModel : _model.text.trim();
+    final model = _model.text.trim();
     final pr = ollama.progress;
 
     Widget panel(IconData icon, Color color, String title, {String? body, List<Widget> children = const []}) =>
@@ -761,7 +790,7 @@ class _RefinePageState extends State<RefinePage> {
     final warn = scheme.error;
     const ok = Colors.green;
 
-    if (ollama.installing || ollama.pendingDir != null) {
+    if (ollama.canStart && (ollama.installing || ollama.pendingDir != null)) {
       final extracting = pr?.stage == 'extract' || pr?.stage == 'install';
       return panel(
         Icons.downloading_rounded,
@@ -797,6 +826,8 @@ class _RefinePageState extends State<RefinePage> {
       );
     }
     switch (s) {
+      case OllamaStatus.invalid:
+        return panel(Icons.link_off_rounded, warn, t('请填写有效的 HTTP 或 HTTPS 地址', 'Enter a valid HTTP or HTTPS URL'));
       case OllamaStatus.unknown:
         return panel(Icons.search_rounded, scheme.outline, t('正在检测 Ollama…', 'Looking for Ollama…'));
       case OllamaStatus.running:
@@ -804,7 +835,9 @@ class _RefinePageState extends State<RefinePage> {
         return panel(
           ready ? Icons.check_circle_rounded : Icons.download_for_offline_outlined,
           ready ? ok : warn,
-          ready
+          model.isEmpty
+              ? t('请输入或选择模型', 'Enter or select a model')
+              : ready
               ? t('Ollama 运行中 · 模型已就绪', 'Ollama is running · model ready')
               : t('Ollama 运行中 · 还没有下载模型 $model', 'Ollama is running · $model not downloaded'),
           body: [
@@ -841,7 +874,7 @@ class _RefinePageState extends State<RefinePage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  if (!ready)
+                  if (!ready && model.isNotEmpty)
                     FilledButton.icon(
                       icon: const Icon(Icons.download_rounded, size: 18),
                       label: Text(
@@ -870,11 +903,15 @@ class _RefinePageState extends State<RefinePage> {
       case OllamaStatus.stopped:
         return panel(
           Icons.pause_circle_outline_rounded,
-          warn,
-          t('已安装 Ollama，但没有运行', 'Ollama is installed but not running'),
+          settings.ollamaAutoStart ? scheme.primary : warn,
+          settings.ollamaAutoStart
+              ? t('已安装 · 听写时自动启动', 'Installed · starts on demand')
+              : t('已安装 · 服务已停止', 'Installed · stopped'),
           body: ollama.exe,
           children: [
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
                 FilledButton.icon(
                   icon: const Icon(Icons.play_arrow_rounded, size: 18),
@@ -892,20 +929,6 @@ class _RefinePageState extends State<RefinePage> {
                   ),
               ],
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    t('需要时自动启动（打开 OpenSpeak 或开始听写时）', 'Start automatically (at launch or when dictating)'),
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-                Switch(
-                  value: settings.ollamaAutoStart,
-                  onChanged: (v) => settings.update((s) => s.ollamaAutoStart = v),
-                ),
-              ],
-            ),
           ],
         );
       case OllamaStatus.missing:
@@ -914,8 +937,8 @@ class _RefinePageState extends State<RefinePage> {
           warn,
           t('这台电脑还没有安装 Ollama', 'Ollama is not installed on this computer'),
           body: t(
-            'Ollama 是在本机运行大模型的开源工具，AI 纠错需要它。可以让 OpenSpeak 自动安装官方便携版（可选择安装位置，无需管理员权限），也可以去官网下载安装包自行安装，装好后点右上角刷新。',
-            'Ollama is the open-source tool that runs the model locally. OpenSpeak can install the official portable build for you (you pick the folder; no admin rights), or get the installer from ollama.com and press refresh afterwards.',
+            'Ollama 是在本机运行大模型的开源工具，AI 纠错需要它。可以让 OpenSpeak 自动安装官方便携版（无需管理员权限），也可以去官网下载安装包自行安装，装好后点右上角刷新。',
+            'Ollama is the open-source tool that runs the model locally. OpenSpeak can install the official portable build for you (no admin rights), or get the installer from ollama.com and press refresh afterwards.',
           ),
           children: [
             Wrap(
@@ -981,7 +1004,7 @@ class _RefinePageState extends State<RefinePage> {
 
   /// Confirms the folder (and the model download) before installing.
   Future<void> _installDialog(BuildContext context) async {
-    var dir = ollama.pendingDir ?? _installTarget(OllamaManager.defaultDir);
+    var dir = ollama.pendingDir ?? (Platform.isWindows ? OllamaManager.defaultDir : _installTarget(OllamaManager.defaultDir));
     var withModel = true;
     int? free;
     var freeFor = '';
@@ -1001,7 +1024,9 @@ class _RefinePageState extends State<RefinePage> {
           // The archive and the unpacked files exist side by side for a moment.
           final need = ollamaPackageBytes + ollamaUnpackedBytes + (withModel ? kRecommendedModelBytes : 0);
           final short = free != null && free! < need;
+          final valid = OllamaManager.usableInstallDir(dir);
           return AlertDialog(
+            scrollable: true,
             title: Text(t('安装 Ollama', 'Install Ollama')),
             content: SizedBox(
               width: 500,
@@ -1011,8 +1036,8 @@ class _RefinePageState extends State<RefinePage> {
                 children: [
                   Text(
                     t(
-                      '将从 Ollama 官方渠道（ollama.com / GitHub）下载最新的便携版（约 ${formatBytes(ollamaPackageBytes)}）并解压到下面的文件夹。不需要管理员权限，不修改系统设置；模型也保存在这个文件夹里，卸载时一并删除。',
-                      'OpenSpeak downloads the latest official portable build (about ${formatBytes(ollamaPackageBytes)}) from ollama.com / GitHub and unpacks it into the folder below. No admin rights or system changes; models are kept in the same folder and removed on uninstall.',
+                      '将从 Ollama 官方渠道（ollama.com / GitHub）下载最新的便携版（约 ${formatBytes(ollamaPackageBytes)}）并解压到下面的文件夹。模型保存在 models 子目录。',
+                      'OpenSpeak downloads the latest official portable build (about ${formatBytes(ollamaPackageBytes)}) from ollama.com / GitHub and unpacks it into the folder below. Models go in the models subfolder.',
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -1031,20 +1056,22 @@ class _RefinePageState extends State<RefinePage> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      OutlinedButton(
+                      if (!Platform.isWindows) OutlinedButton(
                         onPressed: () async {
                           final picked = await getDirectoryPath(
                             initialDirectory: _existingParent(dir),
                             confirmButtonText: t('选择', 'Select'),
                           );
-                          if (picked == null) return;
+                          if (picked == null || !ctx.mounted) return;
                           set(() => dir = _installTarget(picked));
                         },
                         child: Text(t('更改…', 'Change…')),
                       ),
                     ],
                   ),
-                  if (dir != _installTarget(OllamaManager.defaultDir))
+                  if (!valid)
+                    Text(t('目录已有其他文件，请选择空目录。', 'Choose an empty folder.'), style: TextStyle(color: scheme.error)),
+                  if (!Platform.isWindows && dir != _installTarget(OllamaManager.defaultDir))
                     TextButton(
                       onPressed: () => set(() => dir = _installTarget(OllamaManager.defaultDir)),
                       child: Text(t('恢复默认位置', 'Use default location')),
@@ -1078,13 +1105,16 @@ class _RefinePageState extends State<RefinePage> {
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('取消', 'Cancel'))),
               TextButton(onPressed: () => openUrl(kOllamaDownloadPage), child: Text(t('改为去官网下载', 'Open ollama.com'))),
-              FilledButton(onPressed: short ? null : () => Navigator.pop(ctx, true), child: Text(t('开始安装', 'Install'))),
+              FilledButton(
+                onPressed: short || !valid ? null : () => Navigator.pop(ctx, true),
+                child: Text(t('开始安装', 'Install')),
+              ),
             ],
           );
         },
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     if (withModel) {
       _model.text = kRecommendedOllamaModel;
       _saveEndpoint();

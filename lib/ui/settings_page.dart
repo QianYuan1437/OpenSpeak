@@ -521,6 +521,13 @@ class _SettingsPageState extends State<SettingsPage> {
           value: settings.startHidden,
           onChanged: (v) => settings.update((s) => s.startHidden = v),
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(t('最小化到托盘', 'Minimize to tray')),
+          subtitle: Text(t('最小化时从任务栏隐藏，点击托盘图标可恢复窗口', 'Hide from the taskbar when minimized. Click the tray icon to restore.')),
+          value: settings.minimizeToTray,
+          onChanged: (v) => settings.update((s) => s.minimizeToTray = v),
+        ),
       ],
     );
   }

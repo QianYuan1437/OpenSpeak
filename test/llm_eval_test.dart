@@ -33,6 +33,7 @@ void main() {
   test('AI correction quality', () async {
     final cfg = LlmConfig(
       api: LlmApi.openai,
+      ollama: Platform.environment['OS_LLM_NATIVE'] == '1',
       baseUrl: Platform.environment['OS_LLM_URL'] ?? 'http://127.0.0.1:11434/v1',
       model: model!,
       apiKey: Platform.environment['OS_LLM_KEY'] ?? '',

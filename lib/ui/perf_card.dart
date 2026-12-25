@@ -64,7 +64,8 @@ class PerfCard extends StatelessWidget {
       value: used == null || total == null ? '—' : '${gb(used)} / ${gb(total)} GB',
       detail: [
         if (perf.gpuUtil != null) t('负载 ${perf.gpuUtil}%', 'Load ${perf.gpuUtil}%'),
-        dictation.loadedProvider == 'cuda' ? t('识别在 GPU', 'Recognizing on GPU') : t('识别在 CPU', 'Recognizing on CPU'),
+        if (dictation.currentProvider?.toUpperCase() case final String backend)
+          dictation.recognizing ? t('$backend 识别中', 'Decoding · $backend') : t('$backend 已就绪', '$backend ready'),
       ].join(' · '),
       meter: used == null || total == null || total == 0 ? null : used / total,
     );

@@ -6,9 +6,10 @@ import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import 'model_manager.dart' show DownloadCancelled, DownloadProgress;
+import 'net.dart';
+import 'storage.dart';
 import 'windows_nvidia.dart';
 
 /// One NVIDIA runtime component taken from its PyPI wheel.
@@ -64,7 +65,7 @@ class GpuManager extends ChangeNotifier {
   String? get libDir => ready ? packDir.path : null;
 
   Future<void> init() async {
-    final support = await getApplicationSupportDirectory();
+    final support = await appStorage();
     packDir = Directory(p.join(support.path, 'gpu'));
     if (!supported) return;
     try {
@@ -157,6 +158,8 @@ class GpuManager extends ChangeNotifier {
   /// [includeRuntime] = false skips the sherpa-onnx GPU archive (tests).
   Future<void> install({bool includeRuntime = true}) async {
     if (busy) return;
+    progress = const DownloadProgress(0, 0, 'download');
+    notifyListeners();
     _cancel = false;
     error = null;
     final tmp = Directory(p.join(packDir.parent.path, 'gpu-download'));
@@ -328,7 +331,7 @@ class GpuManager extends ChangeNotifier {
 
   HttpClient _client() => HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
-    ..findProxy = HttpClient.findProxyFromEnvironment
+    ..findProxy = downloadProxyFor
     ..userAgent = 'OpenSpeak';
 
   Future<String> _getText(Uri url) async {

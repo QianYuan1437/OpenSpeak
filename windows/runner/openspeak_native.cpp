@@ -344,6 +344,9 @@ std::optional<LRESULT> OpenSpeakNative::HandleMessage(HWND hwnd, UINT message,
     channel_->InvokeMethod("activate", nullptr);
     return 0;
   }
+  // The popup has no resize border. Keep its full client area even when
+  // window_manager handles the main window's hidden caption.
+  if (in_pill_ && message == WM_NCCALCSIZE) return 0;
   if (in_pill_ && message == WM_GETMINMAXINFO) {
     auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
     mmi->ptMinTrackSize.x = 1;

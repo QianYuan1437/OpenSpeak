@@ -6,10 +6,10 @@ import 'package:archive/archive_io.dart' show extractFileToDisk;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import 'model_catalog.dart';
 import 'net.dart';
+import 'storage.dart';
 
 class DownloadProgress {
   const DownloadProgress(this.received, this.total, this.stage, {this.source});
@@ -41,7 +41,7 @@ class ModelManager extends ChangeNotifier {
   final Set<String> _discard = {};
 
   Future<void> init() async {
-    final support = await getApplicationSupportDirectory();
+    final support = await appStorage();
     root = Directory(p.join(support.path, 'models'));
     await root.create(recursive: true);
     vadPath = p.join(root.path, 'silero_vad.onnx');
@@ -227,7 +227,7 @@ class ModelManager extends ChangeNotifier {
 
   HttpClient _client() => HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
-    ..findProxy = proxyFor
+    ..findProxy = downloadProxyFor
     ..userAgent = 'OpenSpeak';
 
   Future<int> _contentLength(Uri url) async {

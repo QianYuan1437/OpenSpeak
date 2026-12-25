@@ -25,6 +25,15 @@ void main() {
     }
   });
 
+  test('download proxy prefers the configured relay without proxying local traffic', () {
+    const relay = 'http://127.0.0.1:8822';
+    final asset = Uri.parse('https://huggingface.co/model');
+    expect(downloadProxyFor(asset, override: relay), 'PROXY 127.0.0.1:8822; ${proxyFor(asset)}');
+    expect(downloadProxyFor(Uri.parse('http://127.0.0.1:11434'), override: relay), 'DIRECT');
+    expect(downloadProxyFor(asset, override: 'socks5://localhost:5000'), proxyFor(asset));
+    expect(downloadProxyFor(asset, override: 'http://name:secret@localhost:5000'), proxyFor(asset));
+  });
+
   test('transient errors', () {
     expect(isTransientNetError(const SocketException('reset')), isTrue);
     expect(isTransientNetError(TimeoutException('stalled')), isTrue);

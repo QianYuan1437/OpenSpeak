@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_state.dart';
 import '../core/dictation.dart';
 import 'i18n.dart';
+import 'scroll_fade.dart';
 import 'theme.dart';
 
 /// Compact dropdown that sizes itself to the selected item (up to
@@ -81,22 +82,24 @@ class _OsDropdownState<T> extends State<OsDropdown<T>> {
                   alignment: Alignment.centerLeft,
                 ),
                 onPressed: open ? _close : _open,
-                child: Row(children: [
-                  Expanded(
-                    child: DefaultTextStyle.merge(
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w500),
-                      child: current?.child ?? const SizedBox.shrink(),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: DefaultTextStyle.merge(
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w500),
+                        child: current?.child ?? const SizedBox.shrink(),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  AnimatedRotation(
-                    turns: open ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 150),
-                    child: Icon(Icons.expand_more_rounded, size: 20, color: scheme.onSurfaceVariant),
-                  ),
-                ]),
+                    const SizedBox(width: 6),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 150),
+                      child: Icon(Icons.expand_more_rounded, size: 20, color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -124,25 +127,31 @@ class _OsDropdownState<T> extends State<OsDropdown<T>> {
               elevation: 6,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius), side: side),
               clipBehavior: Clip.antiAlias,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(6),
-                child: IntrinsicWidth(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                    for (final item in widget.items)
-                      MenuItemButton(
-                        onPressed: () {
-                          _close();
-                          widget.onChanged(item.value);
-                        },
-                        leadingIcon: SizedBox(
-                          width: 18,
-                          child: item.value == widget.value
-                              ? Icon(Icons.check_rounded, size: 18, color: theme.colorScheme.primary)
-                              : null,
-                        ),
-                        child: item.child,
-                      ),
-                  ]),
+              child: ScrollFade(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(6),
+                  child: IntrinsicWidth(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final item in widget.items)
+                          MenuItemButton(
+                            onPressed: () {
+                              _close();
+                              widget.onChanged(item.value);
+                            },
+                            leadingIcon: SizedBox(
+                              width: 18,
+                              child: item.value == widget.value
+                                  ? Icon(Icons.check_rounded, size: 18, color: theme.colorScheme.primary)
+                                  : null,
+                            ),
+                            child: item.child,
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -223,43 +232,50 @@ class DownloadPanel extends StatelessWidget {
     final label = extracting
         ? t('正在解压…', 'Extracting…')
         : paused
-            ? '${t('已暂停', 'Paused')} · $amount'
-            : '$amount${source != null ? ' · $source' : ''}';
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      LinearProgressIndicator(
-        value: extracting ? null : (total > 0 ? (received / total).clamp(0.0, 1.0) : 0),
-        minHeight: 6,
-        color: paused ? scheme.outline : null,
-        borderRadius: BorderRadius.circular(3),
-      ),
-      const SizedBox(height: 8),
-      Row(children: [
-        Expanded(child: Text(label, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))),
-        if (!extracting) ...[
-          if (paused)
-            FilledButton.tonalIcon(
-              icon: const Icon(Icons.play_arrow_rounded, size: 18),
-              label: Text(t('继续', 'Resume')),
-              onPressed: onResume,
-            )
-          else
-            OutlinedButton.icon(
-              icon: const Icon(Icons.pause_rounded, size: 18),
-              label: Text(t('暂停', 'Pause')),
-              onPressed: onPause,
+        ? '${t('已暂停', 'Paused')} · $amount'
+        : '$amount${source != null ? ' · $source' : ''}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LinearProgressIndicator(
+          value: extracting ? null : (total > 0 ? (received / total).clamp(0.0, 1.0) : 0),
+          minHeight: 6,
+          color: paused ? scheme.outline : null,
+          borderRadius: BorderRadius.circular(3),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(label, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             ),
-          const SizedBox(width: 8),
-          TextButton.icon(
-            icon: const Icon(Icons.close_rounded, size: 18),
-            label: Text(t('取消', 'Cancel')),
-            style: TextButton.styleFrom(foregroundColor: scheme.error),
-            onPressed: () async {
-              if (received < 20 * 1024 * 1024 || await confirmDiscard(context)) onCancel();
-            },
-          ),
-        ],
-      ]),
-    ]);
+            if (!extracting) ...[
+              if (paused)
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: Text(t('继续', 'Resume')),
+                  onPressed: onResume,
+                )
+              else
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.pause_rounded, size: 18),
+                  label: Text(t('暂停', 'Pause')),
+                  onPressed: onPause,
+                ),
+              const SizedBox(width: 8),
+              TextButton.icon(
+                icon: const Icon(Icons.close_rounded, size: 18),
+                label: Text(t('取消', 'Cancel')),
+                style: TextButton.styleFrom(foregroundColor: scheme.error),
+                onPressed: () async {
+                  if (received < 20 * 1024 * 1024 || await confirmDiscard(context)) onCancel();
+                },
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
   }
 }
 
@@ -269,8 +285,12 @@ Future<bool> confirmDiscard(BuildContext context) async =>
       context: context,
       builder: (context) => AlertDialog(
         title: Text(t('取消下载？', 'Cancel download?')),
-        content: Text(t('已下载的部分会被删除，下次需要重新下载。只想稍后继续请点“暂停”。',
-            'The downloaded part will be deleted. Use “Pause” to continue later instead.')),
+        content: Text(
+          t(
+            '已下载的部分会被删除，下次需要重新下载。只想稍后继续请点“暂停”。',
+            'The downloaded part will be deleted. Use “Pause” to continue later instead.',
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('保留', 'Keep'))),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t('删除并取消', 'Delete'))),
@@ -292,22 +312,25 @@ class TwoColumn extends StatelessWidget {
   static const _gap = 14.0;
 
   Widget _column(List<Widget> children) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(height: _gap), children[i]],
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(height: _gap), children[i]],
+    ],
+  );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, c) => c.maxWidth >= minWidth
-            ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: _column(left)),
-                const SizedBox(width: _gap),
-                Expanded(child: _column(right)),
-              ])
-            : _column(narrow ?? [...left, ...right]),
-      );
+    builder: (context, c) => c.maxWidth >= minWidth
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _column(left)),
+              const SizedBox(width: _gap),
+              Expanded(child: _column(right)),
+            ],
+          )
+        : _column(narrow ?? [...left, ...right]),
+  );
 }
 
 /// Settings line in the style of a [SwitchListTile]: title and optional
@@ -348,11 +371,11 @@ class SettingRow extends StatelessWidget {
 }
 
 Color stateColor(BuildContext context, DictationState s) => switch (s) {
-      DictationState.listening => kListening,
-      DictationState.processing => kProcessing,
-      DictationState.error => Theme.of(context).colorScheme.error,
-      _ => Theme.of(context).colorScheme.primary,
-    };
+  DictationState.listening => kListening,
+  DictationState.processing => kProcessing,
+  DictationState.error => Theme.of(context).colorScheme.error,
+  _ => Theme.of(context).colorScheme.primary,
+};
 
 /// Large round record button with a halo that follows the input level.
 class MicButton extends StatelessWidget {
@@ -515,14 +538,15 @@ class SectionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(children: [
-              if (icon != null) ...[
-                Icon(icon, size: 20, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
+            Row(
+              children: [
+                if (icon != null) ...[Icon(icon, size: 20, color: theme.colorScheme.primary), const SizedBox(width: 8)],
+                Expanded(
+                  child: Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                ),
+                ?trailing,
               ],
-              Expanded(child: Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600))),
-              ?trailing,
-            ]),
+            ),
             const SizedBox(height: 10),
             ...children,
           ],
@@ -553,16 +577,24 @@ class InfoChip extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 16, color: c),
-            const SizedBox(width: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 260),
-              child: Text(label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: c, fontWeight: FontWeight.w500)),
-            ),
-          ]),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: c),
+              const SizedBox(width: 6),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 260),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: c, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

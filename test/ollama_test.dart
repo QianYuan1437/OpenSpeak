@@ -132,8 +132,14 @@ void main() {
     s.setEndpoint('ollama', baseUrl: 'http://192.168.1.10:8080/v1/');
     expect(o.apiBase.toString(), 'http://192.168.1.10:8080');
     expect(o.isLocal, isFalse);
+    s.setEndpoint('ollama', baseUrl: 'https://example.org/llm/v1/');
+    expect(o.apiBase.toString(), 'https://example.org/llm');
+    expect(o.canStart, isFalse);
     s.setEndpoint('ollama', baseUrl: 'localhost');
-    expect(o.apiBase.toString(), 'http://127.0.0.1:11434');
+    expect(o.endpoint, isNull);
+    await o.refresh();
+    expect(o.status, OllamaStatus.invalid);
+    expect(await o.start(), isFalse);
   });
 
   test('detects a running Ollama and its models', () async {
@@ -147,6 +153,29 @@ void main() {
     expect(o.hasModel('qwen3:4b'), isFalse);
     expect(await o.ensureRunning(), isTrue);
     await server.close();
+  });
+
+  test('changing the endpoint drops local ownership and stale model state', () async {
+    final dir = await Directory.systemTemp.createTemp('os_managed');
+    addTearDown(() => dir.delete(recursive: true));
+    await File('${dir.path}/${OllamaManager.marker}').create();
+    await File(OllamaManager.managedExe(dir.path)).create(recursive: true);
+    final server = await fakeOllama(models: ['qwen2.5:3b']);
+    addTearDown(server.close);
+    final s = await settingsFor(server.port)..ollamaDir = dir.path;
+    final manager = OllamaManager(s);
+    await manager.refresh();
+    expect(manager.managed, isTrue);
+    expect(manager.modelDirectory, endsWith('models'));
+    s.setEndpoint('ollama', baseUrl: 'https://example.org/v1');
+    expect(manager.managed, isFalse);
+    await manager.uninstall();
+    expect(dir.existsSync(), isTrue);
+    s.setEndpoint('ollama', baseUrl: '');
+    await manager.refresh();
+    expect(manager.models, isEmpty);
+    expect(manager.version, isNull);
+    expect(manager.exe, isNull);
   });
 
   test('pulls a model with progress', () async {
@@ -299,7 +328,7 @@ void main() {
       OllamaManager.managedExe('/x/ollama'),
       Platform.isWindows ? r'/x/ollama\ollama.exe' : '/x/ollama/bin/ollama',
     );
-    expect(OllamaManager.defaultDir, contains(Platform.isWindows ? 'OpenSpeak' : 'openspeak'));
+    expect(OllamaManager.defaultDir, contains(Platform.isWindows ? 'profile' : 'openspeak'));
   });
 
   test('installs only into empty or own folders; uninstall keeps other files', () async {
@@ -309,7 +338,13 @@ void main() {
     await Directory(dir).create();
     expect(OllamaManager.usableInstallDir(dir), isTrue); // empty
     await File('$dir/OllamaSetup.exe').writeAsString('x');
-    expect(OllamaManager.usableInstallDir(dir), isFalse); // someone else's files
+    expect(OllamaManager.usableInstallDir(dir), isFalse);
+    final manager = OllamaManager(await settingsFor(11434));
+    await manager.install(dir);
+    expect(manager.error, isNotNull);
+    expect(manager.pendingDir, isNull);
+    await expectLater(OllamaManager.removeInstall(dir), throwsA(isA<FileSystemException>()));
+    expect(File('$dir/OllamaSetup.exe').existsSync(), isTrue);
     await File('$dir/${OllamaManager.marker}').writeAsString('');
     expect(OllamaManager.usableInstallDir(dir), isTrue);
 

@@ -18,9 +18,22 @@ void main() {
     final r = await Process.run('nvidia-smi', ['--query-compute-apps=pid,used_memory', '--format=csv,noheader,nounits']);
     for (final line in (r.stdout as String).split('\n')) {
       final f = line.split(',');
-      if (f.length == 2 && int.tryParse(f[0].trim()) == pid) return int.parse(f[1].trim());
+      if (f.length == 2 && int.tryParse(f[0].trim()) == pid) {
+        final used = int.tryParse(f[1].trim());
+        if (used != null) return used;
+      }
     }
-    return 0;
+    // WDDM usually reports "[N/A]" in nvidia-smi.
+    if (Platform.isWindows) {
+      final usage = await Process.run('powershell', [
+        '-NoProfile', '-NonInteractive', '-Command',
+        "(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory "
+        "-Filter \"Name LIKE 'pid_${pid}_%'\" | Measure-Object DedicatedUsage -Sum).Sum",
+      ]);
+      final bytes = int.tryParse(usage.stdout.toString().trim());
+      if (bytes != null && bytes > 0) return bytes ~/ (1024 * 1024);
+    }
+    throw StateError('No process VRAM reading for $pid');
   }
 
   test('switching GPU models releases the previous one', () async {
@@ -29,7 +42,12 @@ void main() {
       return;
     }
     final a = modelById('fire-red-asr2-ctc')!, b = modelById('qwen3-asr-0.6b')!;
-    final wav = Float32List.fromList(readWav('$root/${kModels.first.dir}/test_wavs/zh.wav'));
+    final clips = Platform.environment['OS_TEST_WAVS'] ?? '$root/${kModels.first.dir}/test_wavs';
+    if (![a, b].every((m) => Directory('$root/${m.dir}').existsSync())) {
+      markTestSkipped('requires both FireRed and Qwen3-ASR');
+      return;
+    }
+    final wav = Float32List.fromList(readWav('$clips/zh.wav'));
     final engine = AsrEngine();
     final usage = <int>[];
     for (final m in [a, b, a, b, a, b]) {

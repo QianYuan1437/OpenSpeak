@@ -58,9 +58,28 @@
 
 1. 打开 OpenSpeak，下载 SenseVoice 模型。
 2. 在任意应用的输入框中 **按住右 Ctrl** 说话，松开后文字自动输入。
-3. 关闭窗口后程序驻留托盘，快捷键持续可用；托盘菜单可退出。
+3. Windows 右上角的收纳按钮可直接最小化到托盘。在「设置 → 启动」中开启「最小化到托盘」，普通最小化也会隐藏窗口。单击托盘图标可恢复，右键菜单可退出。
 4. 设置页可更换麦克风、声道、增益、快捷键、触发方式与输出方式（模拟键入 / 粘贴 / 仅复制）。
-5. 想要自动纠正错别字：在“优化”页打开“AI 纠错与润色”。电脑上没有 Ollama 时会提示一键安装（下载官方便携版到你选择的文件夹，无需管理员权限，并自动下载推荐模型 qwen2.5:3b；GitHub 慢或连不上时自动改用国内镜像，所有文件均校验 SHA-256 或数字签名。推荐模型从 ModelScope / hf-mirror 下载官方 GGUF 后导入 Ollama，不受代理软件 fake-ip 模式导致的 “non-public” 下载失败影响），也可以去 [ollama.com](https://ollama.com/download) 自行安装；已安装但没运行的 Ollama 会在需要时自动启动。
+5. 在「优化」页打开「AI 纠错与润色」。Windows 版可以将官方 Ollama 便携包安装到程序目录，并从 ModelScope、hf-mirror 或 HuggingFace 下载推荐的 qwen2.5:3b 权重。应用会校验 GGUF 文件再导入。已安装的 Ollama 可在听写时按需启动。
+
+## Windows 安装与数据位置
+
+安装 EXE 时选择当前账户可写、其他账户无法访问的专用目录。所有本机托管数据都保存在 openspeak.exe 旁的 profile 文件夹中。通过「模型 → 运行环境」可以打开目录或复制路径。以下路径相对于安装目录。
+
+| 内容 | 位置 |
+|---|---|
+| 偏好、词典、历史和已配置的 API 密钥 | profile/shared_preferences.json |
+| 语音模型和 VAD | profile/models |
+| CUDA 加速包、下载缓存 | profile/gpu、profile/gpu-download |
+| Ollama 程序与运行库 | profile/Ollama |
+| 大模型权重、下载缓存 | profile/Ollama/models、profile/Ollama/downloads |
+| 托管服务的用户目录、临时文件 | profile/Ollama/home、profile/Ollama/tmp |
+
+卸载主程序会保留 profile。重装到同一目录可直接复用数据。迁移旧版时先退出应用和托管服务，运行安装 EXE 时可传入 /IMPORTPROFILE="旧版用户目录" 和 /IMPORTOLLAMA="旧版托管 Ollama 目录"。安装程序会复制缺失的文件，保留源文件。迁移到其他磁盘后请核对新目录和模型状态，再清理旧副本。配置文件可能包含密钥，请勿公开分享。
+
+默认使用 SenseVoice Small INT8 和 CPU。AI 纠错默认关闭。启用后，默认连接 http://127.0.0.1:11434/v1，按需启动 Ollama。外部安装或远程服务自行管理存储。「优化」页的卸载 Ollama 操作会移除托管模型。
+
+如有可用的 VPS HTTP CONNECT 代理，可为 OpenSpeak 进程设置 OPENSPEAK_DOWNLOAD_PROXY（例如 http://127.0.0.1:8822，需已有对应代理）。语音模型、GPU 组件、Ollama 安装包和 GGUF 下载优先使用它，连接失败后按系统环境回退。此选项不改变推理请求、局域网连接或 Ollama 服务自行发起的仓库下载。
 
 ## 从源码构建
 

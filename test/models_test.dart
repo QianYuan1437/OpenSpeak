@@ -16,7 +16,7 @@ void main() {
   final libDir = Platform.environment['OS_LIB_DIR'];
   final provider = Platform.environment['OS_PROVIDER'] ?? 'cpu';
   final only = Platform.environment['OS_MODEL_ID'];
-  final clips = '$root/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09/test_wavs';
+  final clips = Platform.environment['OS_TEST_WAVS'] ?? '$root/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09/test_wavs';
 
   for (final m in kModels) {
     final dir = '$root/${m.dir}';
@@ -47,6 +47,7 @@ void main() {
         engine.feed(Float32List.fromList(wav));
         engine.end();
         final fin = await engine.events.firstWhere((e) => e is AsrFinal) as AsrFinal;
+        expect(fin.text, isNotEmpty);
         // ignore: avoid_print
         print('${m.id.padRight(20)} load=${loadMs}ms $name audio=${fin.audioMs}ms decode=${fin.decodeMs}ms -> ${fin.text}');
       }

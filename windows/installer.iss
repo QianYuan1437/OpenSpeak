@@ -13,7 +13,7 @@ DefaultDirName={autopf}\OpenSpeak
 DefaultGroupName=OpenSpeak
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+DisableDirPage=no
 OutputBaseFilename=OpenSpeak-{#AppVersion}-windows-x64-setup
 SetupIconFile=runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\openspeak.exe
@@ -35,8 +35,15 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "autostart"; Description: "Start OpenSpeak when I sign in / 开机自动启动"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[Dirs]
+Name: "{app}\profile"; Flags: uninsneveruninstall
+
 [Files]
-Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "\profile\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Explicit, local migration sources are read only at installation time.
+; They are never compiled into the setup program or removed on uninstall.
+Source: "{param:IMPORTPROFILE}\*"; DestDir: "{app}\profile"; Flags: external recursesubdirs createallsubdirs onlyifdoesntexist uninsneveruninstall; Check: ImportProfile
+Source: "{param:IMPORTOLLAMA}\*"; DestDir: "{app}\profile\Ollama"; Flags: external recursesubdirs createallsubdirs onlyifdoesntexist uninsneveruninstall; Check: ImportOllama
 
 [Icons]
 Name: "{group}\OpenSpeak"; Filename: "{app}\openspeak.exe"
@@ -47,3 +54,21 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\openspeak.exe"; Description: "{cm:LaunchProgram,OpenSpeak}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function ImportProfile: Boolean;
+var
+  Source: String;
+begin
+  Source := ExpandConstant('{param:IMPORTPROFILE}');
+  Result := (Source <> '') and FileExists(AddBackslash(Source) + 'shared_preferences.json');
+end;
+
+function ImportOllama: Boolean;
+var
+  Source: String;
+begin
+  Source := ExpandConstant('{param:IMPORTOLLAMA}');
+  Result := (Source <> '') and FileExists(AddBackslash(Source) + '.openspeak-ollama')
+    and FileExists(AddBackslash(Source) + 'ollama.exe');
+end;

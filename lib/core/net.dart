@@ -77,3 +77,41 @@ Future<T> retryTransient<T>(
     }
   }
 }
+
+/// Discovery, chat, imports and warm-up share the same reverse proxy prefix.
+Uri? ollamaEndpoint(String raw) {
+  final url = Uri.tryParse(raw.trim().replaceFirst(RegExp(r'/+$'), '').replaceFirst(RegExp(r'/v1$'), ''));
+  if (url == null ||
+      !{'http', 'https'}.contains(url.scheme) ||
+      url.host.isEmpty ||
+      url.userInfo.isNotEmpty ||
+      url.hasQuery ||
+      url.hasFragment ||
+      url.port < 1 ||
+      url.port > 65535 ||
+      url.host.contains('%')) {
+    return null;
+  }
+  return url;
+}
+
+/// Optional HTTP CONNECT proxy for public downloads only.
+String downloadProxyFor(Uri url, {String? override}) {
+  if (isLocalHost(url.host)) return 'DIRECT';
+  final value = override ?? Platform.environment['OPENSPEAK_DOWNLOAD_PROXY'] ?? '';
+  final proxy = Uri.tryParse(value.trim());
+  final fallback = proxyFor(url);
+  if (proxy == null ||
+      proxy.scheme != 'http' ||
+      proxy.host.isEmpty ||
+      proxy.userInfo.isNotEmpty ||
+      proxy.hasQuery ||
+      proxy.hasFragment ||
+      !{'', '/'}.contains(proxy.path) ||
+      proxy.port < 1 ||
+      proxy.port > 65535 ||
+      proxy.authority.contains('%')) {
+    return fallback;
+  }
+  return 'PROXY ${proxy.authority}${proxy.hasPort ? '' : ':80'}; $fallback';
+}

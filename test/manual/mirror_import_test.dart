@@ -17,9 +17,13 @@ void main() {
       await s.load();
       s.setEndpoint('ollama', baseUrl: 'http://127.0.0.1:$port/v1');
       final tmp = await Directory.systemTemp.createTemp('os_real_import');
-      // A GGUF already on disk (OS_IMPORT_GGUF) is hard-linked in, skipping the download.
+      // A GGUF already on disk (OS_IMPORT_GGUF) is copied in, skipping the download.
       final local = Platform.environment['OS_IMPORT_GGUF'];
-      if (local != null) await Process.run('ln', [local, tmp.path]);
+      final model = Platform.environment['OS_IMPORT_MODEL'] ?? 'qwen2.5:1.5b';
+      if (local != null) {
+        final name = kGgufMirrors[model]!.file;
+        await File(local).copy('${tmp.path}/$name');
+      }
       final o = OllamaManager(s)..importDirOverride = tmp.path;
       var lastLog = DateTime(0);
       o.addListener(() {
@@ -32,7 +36,6 @@ void main() {
           );
         }
       });
-      final model = Platform.environment['OS_IMPORT_MODEL'] ?? 'qwen2.5:1.5b';
       final ok = await o.pull(model);
       // ignore: avoid_print
       print('ok=$ok error=${o.error} models=${o.models}');

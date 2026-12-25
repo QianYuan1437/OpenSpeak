@@ -14,10 +14,12 @@ import 'model_manager.dart' show DownloadCancelled, DownloadProgress;
 import 'native_bridge.dart';
 import 'net.dart';
 import 'settings.dart';
+import 'storage.dart';
 
 enum OllamaStatus {
   /// Not checked yet.
   unknown,
+  invalid,
 
   /// The API answers.
   running,
@@ -43,7 +45,7 @@ int get ollamaUnpackedBytes => Platform.isWindows ? 2300 * 1000 * 1000 : 2500 * 
 
 /// Approximate download size of the recommended model.
 const kRecommendedOllamaModel = 'qwen2.5:3b';
-const kRecommendedModelBytes = 1930 * 1000 * 1000;
+const kRecommendedModelBytes = 2104932768;
 const kOllamaDownloadPage = 'https://ollama.com/download';
 
 /// Finds, starts and installs a local Ollama for the AI correction.
@@ -87,18 +89,20 @@ class OllamaManager extends ChangeNotifier {
   int pullCompleted = 0, pullTotal = 0;
   HttpClient? _pullClient;
 
-  /// `http://host:port` of the Ollama API (from the Ollama service URL).
-  Uri get apiBase {
-    final raw = settings.endpointOf('ollama').baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
-    final u = Uri.tryParse(raw.replaceFirst(RegExp(r'/v1$'), ''));
-    if (u == null || u.host.isEmpty) return Uri.parse('http://127.0.0.1:11434');
-    return Uri(scheme: u.scheme.isEmpty ? 'http' : u.scheme, host: u.host, port: u.hasPort ? u.port : 11434);
-  }
-
+  Uri? get endpoint => ollamaEndpoint(settings.endpointOf('ollama').baseUrl);
+  Uri get apiBase => endpoint ?? Uri();
+  Uri _api(String path) => Uri.parse('$apiBase$path');
   bool get isLocal => const {'127.0.0.1', 'localhost', '::1', '0.0.0.0'}.contains(apiBase.host);
+  bool get canStart => isDesktop && isLocal && apiBase.scheme == 'http' && apiBase.path.isEmpty;
 
-  /// Installed by OpenSpeak into [Settings.ollamaDir].
-  bool get managed => settings.ollamaDir.isNotEmpty && exe == managedExe(settings.ollamaDir);
+  static bool owns(String dir) =>
+      dir.isNotEmpty &&
+      p.isAbsolute(dir) &&
+      FileSystemEntity.typeSync(dir, followLinks: false) == FileSystemEntityType.directory &&
+      FileSystemEntity.typeSync(p.join(dir, marker), followLinks: false) == FileSystemEntityType.file;
+
+  bool get managed => isLocal && owns(settings.ollamaDir) && exe == managedExe(settings.ollamaDir);
+  String? get modelDirectory => managed ? p.join(settings.ollamaDir, 'models') : null;
 
   bool hasModel(String name) {
     final n = name.trim();
@@ -112,19 +116,23 @@ class OllamaManager extends ChangeNotifier {
   /// [dir] can hold the install as is: missing, empty, or ours already.
   static bool usableInstallDir(String dir) {
     final d = Directory(dir);
-    if (!d.existsSync()) return true;
-    return d.listSync().isEmpty || File(p.join(dir, marker)).existsSync();
+    if (!p.isAbsolute(dir)) return false;
+    try {
+      final type = FileSystemEntity.typeSync(dir, followLinks: false);
+      if (type == FileSystemEntityType.notFound) return true;
+      return type == FileSystemEntityType.directory && (owns(dir) || d.listSync().isEmpty);
+    } on FileSystemException {
+      return false;
+    }
   }
 
   static String managedExe(String dir) => Platform.isWindows ? p.join(dir, 'ollama.exe') : p.join(dir, 'bin', 'ollama');
 
   /// Default install folder: per-user, no admin rights needed.
   static String get defaultDir {
+    if (AppStorage.windows case final profile?) return profile.ollamaDir;
     if (Platform.isWindows) {
-      final local =
-          Platform.environment['LOCALAPPDATA'] ??
-          p.join(Platform.environment['USERPROFILE'] ?? 'C:\\', 'AppData', 'Local');
-      return p.join(local, 'OpenSpeak', 'Ollama');
+      return p.join(p.dirname(Platform.resolvedExecutable), 'profile', 'Ollama');
     }
     return p.join(Platform.environment['HOME'] ?? '/tmp', '.local', 'share', 'openspeak', 'ollama');
   }
@@ -134,7 +142,7 @@ class OllamaManager extends ChangeNotifier {
   Future<String?> _version() async {
     final c = _client()..connectionTimeout = const Duration(seconds: 2);
     try {
-      final req = await c.getUrl(apiBase.replace(path: '/api/version'));
+      final req = await c.getUrl(_api('/api/version'));
       final res = await req.close().timeout(const Duration(seconds: 3));
       final body = await res.transform(utf8.decoder).join();
       if (res.statusCode != 200) return null;
@@ -149,7 +157,7 @@ class OllamaManager extends ChangeNotifier {
   Future<List<String>> _tags() async {
     final c = _client();
     try {
-      final req = await c.getUrl(apiBase.replace(path: '/api/tags'));
+      final req = await c.getUrl(_api('/api/tags'));
       final res = await req.close().timeout(const Duration(seconds: 5));
       final body = await res.transform(utf8.decoder).join();
       return [for (final m in (jsonDecode(body) as Map)['models'] as List? ?? const []) (m as Map)['name'] as String]
@@ -166,7 +174,8 @@ class OllamaManager extends ChangeNotifier {
   Future<String?> findExe() async {
     final env = Platform.environment;
     final candidates = [
-      if (settings.ollamaDir.isNotEmpty) managedExe(settings.ollamaDir),
+      if (owns(settings.ollamaDir)) managedExe(settings.ollamaDir),
+      if (owns(defaultDir)) managedExe(defaultDir),
       if (Platform.isWindows) ...[
         if (env['LOCALAPPDATA'] != null) p.join(env['LOCALAPPDATA']!, 'Programs', 'Ollama', 'ollama.exe'),
         if (env['ProgramFiles'] != null) p.join(env['ProgramFiles']!, 'Ollama', 'ollama.exe'),
@@ -193,21 +202,45 @@ class OllamaManager extends ChangeNotifier {
     return null;
   }
 
+  int _generation = 0;
+  void resetConnection() {
+    _generation++;
+    version = exe = error = null;
+    models = [];
+    status = OllamaStatus.unknown;
+    notifyListeners();
+  }
+
   Future<void> refresh() async {
-    final v = await _version();
-    if (v != null) {
-      version = v;
-      models = await _tags();
-      status = OllamaStatus.running;
-    } else if (!isDesktop) {
-      status = isLocal ? OllamaStatus.unsupported : OllamaStatus.remote;
-    } else if (!isLocal) {
-      status = OllamaStatus.remote;
+    final generation = ++_generation;
+    final target = endpoint;
+    bool stale() => generation != _generation || target != endpoint;
+    // Always yield before notifying listeners, including invalid URLs
+    // detected while a page is still being built.
+    final v = await (target == null ? Future<String?>.value() : _version());
+    if (stale()) return;
+    final names = v == null ? <String>[] : await _tags();
+    if (stale()) return;
+    final path = isLocal && isDesktop ? await findExe() : null;
+    if (stale()) return;
+    if (path == managedExe(defaultDir) && owns(defaultDir) && settings.ollamaDir != defaultDir) {
+      await settings.update((s) => s.ollamaDir = defaultDir);
+      if (stale()) return;
     }
-    if (isDesktop) {
-      exe = await findExe();
-      if (v == null && isLocal) status = exe == null ? OllamaStatus.missing : OllamaStatus.stopped;
-    }
+    version = v;
+    models = names;
+    exe = path;
+    status = target == null
+        ? OllamaStatus.invalid
+        : v != null
+        ? OllamaStatus.running
+        : isLocal && !isDesktop
+        ? OllamaStatus.unsupported
+        : !canStart
+        ? OllamaStatus.remote
+        : path == null
+        ? OllamaStatus.missing
+        : OllamaStatus.stopped;
     notifyListeners();
   }
 
@@ -235,27 +268,50 @@ class OllamaManager extends ChangeNotifier {
   /// Runs `ollama serve` in the background (it keeps running after OpenSpeak
   /// exits, like the official app) and waits for the API.
   Future<bool> start() async {
-    final path = exe ?? await findExe();
+    if (!canStart) return false;
+    final target = apiBase;
+    final path = await findExe();
+    if (apiBase != target) return false;
     if (path == null || starting) return false;
     exe = path;
     starting = true;
     error = null;
     notifyListeners();
     try {
+      final home = p.join(settings.ollamaDir, 'home');
+      final temp = p.join(settings.ollamaDir, 'tmp');
+      if (managed && Platform.isWindows) {
+        await Directory(home).create(recursive: true);
+        await Directory(temp).create(recursive: true);
+      }
       final env = <String, String>{
+        if (managed && Platform.isWindows) ...{
+          'USERPROFILE': home,
+          'HOME': home,
+          'APPDATA': p.join(home, 'Roaming'),
+          'LOCALAPPDATA': p.join(home, 'Local'),
+          'TEMP': temp,
+          'TMP': temp,
+        },
         if (managed) 'OLLAMA_MODELS': p.join(settings.ollamaDir, 'models'),
-        if (apiBase.port != 11434) 'OLLAMA_HOST': '127.0.0.1:${apiBase.port}',
+        'OLLAMA_HOST': Uri(host: target.host == '::1' ? '::1' : '127.0.0.1', port: target.port).authority,
       };
       if (Platform.isWindows) {
         // A detached console server has no console for its inference workers
         // to inherit. Give the service a hidden console shared by its children.
         await NativeBridge.instance.startOllama(path, {...Platform.environment, ...env});
       } else {
-        await Process.start(path, ['serve'], mode: ProcessStartMode.detached,
-            environment: env, workingDirectory: p.dirname(path));
+        await Process.start(
+          path,
+          ['serve'],
+          mode: ProcessStartMode.detached,
+          environment: env,
+          workingDirectory: p.dirname(path),
+        );
       }
       for (var i = 0; i < 60; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (target != endpoint) return false;
         if (await _version() != null) {
           await refresh();
           return true;
@@ -274,20 +330,10 @@ class OllamaManager extends ChangeNotifier {
 
   // Install ---------------------------------------------------------------------
 
-  /// Where the program can come from, in order: the official portable build
-  /// (ollama.com → GitHub), then a mirror in mainland China when GitHub is
-  /// slow or unreachable. Every file is verified before use.
+  /// Only portable archives. A system installer may add login tasks and
+  /// route subsequent downloads outside the selected installation.
   List<_ProgramSource> get _sources => Platform.isWindows
-      ? [
-          _ProgramSource(Uri.parse('https://ollama.com/download/ollama-windows-amd64.zip'), 'ollama-windows-amd64.zip'),
-          // No mirror carries the zip; this is the official signed installer
-          // (re-hosted on ModelScope), accepted only with Ollama's signature.
-          _ProgramSource(
-            Uri.parse('https://modelscope.cn/models/Liangdi/ollama-windows-release/resolve/master/OllamaSetup.exe'),
-            'OllamaSetup.exe',
-            installer: true,
-          ),
-        ]
+      ? [_ProgramSource(Uri.parse('https://ollama.com/download/ollama-windows-amd64.zip'), 'ollama-windows-amd64.zip')]
       : [
           _ProgramSource(
             Uri.parse('https://ollama.com/download/ollama-linux-amd64.tar.zst'),
@@ -338,7 +384,7 @@ class OllamaManager extends ChangeNotifier {
 
   Future<void> _deleteParts() async {
     final dir = pendingDir;
-    if (dir == null) return;
+    if (dir == null || !owns(dir)) return;
     for (final s in _sources) {
       final f = File(_partPath(dir, s.file, s.url));
       if (await f.exists()) await f.delete();
@@ -348,16 +394,22 @@ class OllamaManager extends ChangeNotifier {
   /// Downloads and installs Ollama into [dir], starts it and (optionally)
   /// pulls [model]. Resumable: calling it again continues a paused download.
   Future<void> install(String dir, {String? model}) async {
-    if (installing) return;
+    if (installing || !canStart || starting || pulling != null) return;
+    if ((AppStorage.windows != null && !p.equals(dir, defaultDir)) || !usableInstallDir(dir)) {
+      error = '请选择空目录 / Choose an empty folder';
+      notifyListeners();
+      return;
+    }
     installing = true;
-    await _setPending(dir, model);
     _cancel = false;
     _discard = false;
     error = null;
     progress = DownloadProgress(partialBytes, ollamaPackageBytes, 'download');
     notifyListeners();
     try {
+      await _setPending(dir, model);
       await Directory(dir).create(recursive: true);
+      if (!usableInstallDir(dir)) throw FileSystemException('Folder is not empty', dir);
       await File(p.join(dir, marker)).writeAsString('Ollama installed by OpenSpeak\n');
       final sources = _sources;
       final (used, chain) = await _downloadAny(
@@ -376,11 +428,7 @@ class OllamaManager extends ChangeNotifier {
       notifyListeners();
       try {
         await _verifyProgram(src, file, chain);
-        if (src.installer) {
-          await _runInstaller(file, dir);
-        } else {
-          await _extract(file.path, dir);
-        }
+        await _extract(file.path, dir);
       } finally {
         if (await file.exists()) await file.delete();
       }
@@ -393,7 +441,6 @@ class OllamaManager extends ChangeNotifier {
       installing = false;
       progress = null;
       notifyListeners();
-      // The Windows installer may already have started Ollama.
       var up = await _version() != null;
       if (up) {
         await refresh();
@@ -421,22 +468,8 @@ class OllamaManager extends ChangeNotifier {
   }
 
   /// Official files are checked against the release's sha256sum.txt,
-  /// ModelScope files against ModelScope's listing, and the Windows
-  /// installer by its Authenticode signature (it must be Ollama's).
+  /// ModelScope files against ModelScope's listing.
   Future<void> _verifyProgram(_ProgramSource src, File file, List<Uri> chain) async {
-    if (src.installer) {
-      final path = file.path.replaceAll("'", "''");
-      final r = await Process.run('powershell', [
-        '-NoProfile',
-        '-Command',
-        "\$s = Get-AuthenticodeSignature -LiteralPath '$path'; \"\$(\$s.Status)|\$(\$s.SignerCertificate.Subject)\"",
-      ]);
-      final out = r.stdout.toString().trim();
-      if (!out.startsWith('Valid|') || !out.toLowerCase().contains('ollama')) {
-        throw Exception('安装包签名校验未通过 / installer signature check failed ($out)');
-      }
-      return;
-    }
     String? expected;
     try {
       if (src.modelScopeRepo != null) {
@@ -470,28 +503,13 @@ class OllamaManager extends ChangeNotifier {
     return null;
   }
 
-  /// Runs the official installer silently into [dir] with the models kept
-  /// there too (also for the Ollama app that starts at sign-in).
-  Future<void> _runInstaller(File setup, String dir) async {
-    final models = p.join(dir, 'models');
-    progress = const DownloadProgress(0, 0, 'install');
-    notifyListeners();
-    final r = await Process.run(
-      setup.path,
-      ['/DIR=$dir', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-'],
-      environment: {'OLLAMA_MODELS': models},
-    );
-    if (r.exitCode != 0) throw Exception('installer exit code ${r.exitCode}');
-    await Process.run('setx', ['OLLAMA_MODELS', models]);
-  }
-
   HttpClient _client() => HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
     ..findProxy = proxyFor
     ..userAgent = 'OpenSpeak';
 
   Future<String> _getText(Uri url) async {
-    final c = _client();
+    final c = _client()..findProxy = downloadProxyFor;
     try {
       final req = await c.getUrl(url);
       final res = await req.close().timeout(const Duration(seconds: 20));
@@ -575,7 +593,7 @@ class OllamaManager extends ChangeNotifier {
   }) async {
     var have = await part.exists() ? await part.length() : 0;
     final chain = <Uri>[url];
-    final c = _client();
+    final c = _client()..findProxy = downloadProxyFor;
     try {
       var u = url;
       HttpClientResponse? res;
@@ -653,24 +671,36 @@ class OllamaManager extends ChangeNotifier {
   /// Stops Ollama and deletes OpenSpeak's install (program and models).
   Future<void> uninstall() async {
     final dir = settings.ollamaDir;
-    if (dir.isEmpty) return;
+    if (!managed || installing || starting || pulling != null) return;
     error = null;
     try {
       if (Platform.isWindows) {
-        await Process.run('taskkill', ['/F', '/IM', 'ollama app.exe']);
-        await Process.run('taskkill', ['/F', '/IM', 'ollama.exe']);
+        final escaped = dir.replaceAll("'", "''");
+        final stopped = await Process.run('powershell', [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          "\$dir = '$escaped'; Get-Process -Name 'ollama','ollama app' -ErrorAction SilentlyContinue | "
+              "Where-Object { \$_.Path -and (Split-Path -Parent \$_.Path) -eq \$dir } | Stop-Process -Force -ErrorAction Stop",
+        ]);
+        if (stopped.exitCode != 0) throw Exception('Cannot stop managed Ollama');
         // Installed with the official installer (mirror route): use its
         // uninstaller so shortcuts and the Apps entry go too.
         final unins = File(p.join(dir, 'unins000.exe'));
         if (await unins.exists()) {
-          await Process.run(unins.path, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART']);
-          final q = await Process.run('reg', ['query', r'HKCU\Environment', '/v', 'OLLAMA_MODELS']);
-          if (q.stdout.toString().contains(p.join(dir, 'models'))) {
-            await Process.run('reg', ['delete', r'HKCU\Environment', '/v', 'OLLAMA_MODELS', '/f']);
+          final result = await Process.run(unins.path, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART']);
+          if (result.exitCode != 0) throw Exception('Uninstaller failed');
+        }
+      } else if (Platform.isLinux) {
+        await for (final entry in Directory('/proc').list()) {
+          final id = int.tryParse(p.basename(entry.path));
+          if (id == null) continue;
+          try {
+            if (await Link(p.join(entry.path, 'exe')).target() == managedExe(dir)) Process.killPid(id);
+          } on FileSystemException {
+            // Already exited or owned by another user.
           }
         }
-      } else {
-        await Process.run('pkill', ['-f', managedExe(dir)]);
       }
       await Future<void>.delayed(const Duration(seconds: 1));
       await removeInstall(dir);
@@ -684,19 +714,22 @@ class OllamaManager extends ChangeNotifier {
   /// Deletes only what the install put into [dir] (program, libraries,
   /// models, downloads, marker), then [dir] itself if nothing else is left.
   static Future<void> removeInstall(String dir) async {
+    if (!owns(dir)) throw FileSystemException('Not an OpenSpeak installation', dir);
     final names = [
       if (Platform.isWindows) 'ollama.exe' else p.join('bin', 'ollama'),
       p.join('lib', 'ollama'),
       'models',
       'downloads',
-      marker,
       'ollama-windows-amd64.zip',
       'ollama-linux-amd64.tar.zst',
     ];
     for (final n in names) {
+      if (p.dirname(n) != '.' && await FileSystemEntity.isLink(p.join(dir, p.dirname(n)))) continue;
       final path = p.join(dir, n);
-      final type = await FileSystemEntity.type(path);
-      if (type == FileSystemEntityType.directory) {
+      final type = await FileSystemEntity.type(path, followLinks: false);
+      if (type == FileSystemEntityType.link) {
+        await Link(path).delete();
+      } else if (type == FileSystemEntityType.directory) {
         await Directory(path).delete(recursive: true);
       } else if (type != FileSystemEntityType.notFound) {
         await File(path).delete();
@@ -708,10 +741,11 @@ class OllamaManager extends ChangeNotifier {
       final n = p.basename(e.path);
       if ((n.startsWith('ollama-') || n.startsWith('OllamaSetup')) && n.endsWith('.part')) await e.delete();
     }
+    await File(p.join(dir, marker)).delete();
     // bin/ and lib/ only if they are now empty; then the folder likewise.
     for (final sub in ['bin', 'lib', '']) {
       final s = Directory(p.join(dir, sub));
-      if (await s.exists() && await s.list().isEmpty) await s.delete();
+      if (!await FileSystemEntity.isLink(s.path) && await s.exists() && await s.list().isEmpty) await s.delete();
     }
   }
 
@@ -734,6 +768,7 @@ class OllamaManager extends ChangeNotifier {
   Future<String> _importDir() async {
     if (importDirOverride != null) return importDirOverride!;
     if (managed) return p.join(settings.ollamaDir, 'downloads');
+    if (AppStorage.windows case final store?) return p.join(store.root.path, 'ollama-import');
     return p.join((await getApplicationCacheDirectory()).path, 'ollama-import');
   }
 
@@ -745,7 +780,7 @@ class OllamaManager extends ChangeNotifier {
   /// and the only route for other models.
   Future<bool> pull(String model) async {
     final name = model.trim();
-    if (pulling != null || name.isEmpty) return false;
+    if (endpoint == null || pulling != null || name.isEmpty) return false;
     pulling = name;
     pullStatus = '';
     pullStage = '';
@@ -839,7 +874,7 @@ class OllamaManager extends ChangeNotifier {
 
   /// Uploads [f] to Ollama's blob store unless it is there already.
   Future<void> _pushBlob(File f, String digest) async {
-    final url = apiBase.replace(path: '/api/blobs/sha256:$digest');
+    final url = _api('/api/blobs/sha256:$digest');
     final c = _pullClient = _client();
     final head = await (await c.openUrl('HEAD', url)).close();
     await head.drain<void>();
@@ -894,7 +929,7 @@ class OllamaManager extends ChangeNotifier {
   /// lines; an `error` line becomes an exception.
   Future<void> _streamCall(String path, Map<String, Object> body, {void Function(Map j)? onLine}) async {
     final c = _pullClient = _client();
-    final req = await c.postUrl(apiBase.replace(path: path));
+    final req = await c.postUrl(_api(path));
     req.headers.contentType = ContentType.json;
     req.write(jsonEncode(body));
     final res = await req.close();
@@ -946,14 +981,11 @@ class OllamaManager extends ChangeNotifier {
 }
 
 class _ProgramSource {
-  const _ProgramSource(this.url, this.file, {this.installer = false, this.modelScopeRepo});
+  const _ProgramSource(this.url, this.file, {this.modelScopeRepo});
   final Uri url;
 
   /// Name of the downloaded file in the install folder.
   final String file;
-
-  /// An installer to run (Windows mirror) rather than an archive to unpack.
-  final bool installer;
 
   /// ModelScope repo whose file listing holds the expected SHA-256.
   final String? modelScopeRepo;

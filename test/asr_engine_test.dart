@@ -29,6 +29,7 @@ Float32List readWav(String path) {
 void main() {
   final modelDir = Platform.environment['OS_MODEL_DIR'];
   final libDir = Platform.environment['OS_LIB_DIR'];
+  final clips = Platform.environment['OS_TEST_WAVS'] ?? '$modelDir/test_wavs';
 
   test('streams a wav through VAD + SenseVoice', () async {
     final engine = AsrEngine();
@@ -40,7 +41,7 @@ void main() {
       libDir: libDir,
     ));
     for (final name in ['zh.wav', 'en.wav']) {
-      final wav = readWav('$modelDir/test_wavs/$name');
+      final wav = readWav('$clips/$name');
       final events = <AsrEvent>[];
       final sub = engine.events.listen(events.add);
       engine.begin();
@@ -57,5 +58,5 @@ void main() {
       expect(fin.text, isNotEmpty);
     }
     await engine.dispose();
-  }, timeout: const Timeout(Duration(minutes: 2)));
+  }, skip: modelDir == null ? 'set OS_MODEL_DIR' : false, timeout: const Timeout(Duration(minutes: 2)));
 }
