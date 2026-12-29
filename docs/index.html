@@ -3,140 +3,117 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OpenSpeak — 离线语音输入 · Offline voice typing</title>
-  <meta name="description" content="OpenSpeak: open-source, offline, cross-platform voice typing for Windows, Linux and Android. 开源离线跨平台语音输入。">
+  <title>OpenSpeak · 离线语音输入 · Offline voice typing</title>
+  <meta name="description" content="OpenSpeak 提供 Windows、Linux 和 Android 离线语音输入。Open-source, offline voice typing for Windows, Linux and Android.">
+  <meta name="theme-color" content="#f7f7fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#151520" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
 </head>
 <body>
-  <header class="nav">
-    <a class="brand" href="#"><img src="assets/icon.png" alt=""> OpenSpeak</a>
+  <a class="skip" href="#main" data-en="Skip to content">跳到正文</a>
+  <header>
+    <a class="brand" href="./" translate="no"><img src="assets/icon.png" width="34" height="34" alt="">OpenSpeak</a>
     <nav>
-      <a href="#features" data-zh="功能" data-en="Features">功能</a>
-      <a href="#mics" data-zh="麦克风" data-en="Mics">麦克风</a>
-      <a href="#download" data-zh="下载" data-en="Download">下载</a>
+      <a href="#features" data-en="Features">功能</a>
+      <a href="#mics" data-en="Mics">麦克风</a>
+      <a href="#models" data-en="Models">模型</a>
+      <a href="#download" data-en="Download">下载</a>
       <a href="https://github.com/QianYuan1437/OpenSpeak">GitHub</a>
-      <button id="lang" aria-label="language">EN</button>
     </nav>
+    <button id="lang" type="button" hidden lang="en">English</button>
   </header>
-
-  <main>
+  <main id="main">
     <section class="hero">
-      <img class="hero-icon" src="assets/icon.png" alt="OpenSpeak">
-      <h1 data-zh="按住说话，松开即输入" data-en="Hold to talk. Release to type.">按住说话，松开即输入</h1>
-      <p class="lead" data-zh="开源、完全离线的语音输入工具。在任何应用里按住快捷键说话，文字直接出现在光标处。支持 Windows、Linux 与 Android。"
-         data-en="Open-source, fully offline voice typing. Hold a hotkey in any app, speak, and the text appears at your cursor. Windows, Linux and Android.">
-        开源、完全离线的语音输入工具。在任何应用里按住快捷键说话，文字直接出现在光标处。支持 Windows、Linux 与 Android。</p>
-      <div class="cta">
-        <a class="btn primary" href="#download" data-zh="免费下载" data-en="Download free">免费下载</a>
-        <a class="btn" href="https://github.com/QianYuan1437/OpenSpeak" data-zh="查看源码" data-en="View source">查看源码</a>
+      <h1><span data-en="Hold to talk. ">按住说话，</span><span data-en="Release to type.">松开即输入</span></h1>
+      <p data-en="Hold Right Ctrl on desktop or tap the floating mic on Android. Once you download a model, OpenSpeak turns speech into text entirely on your device.">在电脑上按住右 Ctrl，在手机上点按悬浮球。OpenSpeak 在本机把语音转成文字，下载模型后即可离线使用。</p>
+      <a class="primary" href="#download">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        <span data-en="Download free">免费下载</span>
+      </a>
+      <a href="https://github.com/QianYuan1437/OpenSpeak" data-en="View source">查看源码</a>
+      <figure hidden>
+        <div class="stage">
+          <div class="wave" aria-hidden="true"></div>
+          <div class="sample">
+            <button id="play" type="button" aria-describedby="explain">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path d="M5 2.5 17 10 5 17.5Z"/>
+              </svg>
+            </button>
+            <span id="text" data-en="Meet at the library at nine.">明天上午九点，图书馆见。</span>
+          </div>
+        </div>
+        <figcaption id="explain" data-en="Play the typing demo · No microphone access">播放听写示例 · 无需麦克风权限</figcaption>
+      </figure>
+    </section>
+    <section id="features">
+      <div>
+        <h2 data-en="From voice to text">从语音到文字</h2>
+        <h3 data-en="Type where you work">在当前窗口输入</h3>
+        <p data-en="On Windows and Linux X11, hold a global shortcut or press once to start and again to stop. Choose typing, pasting or copying.">Windows 和 Linux X11 支持全局快捷键。按住说话，或按一次开始、再按一次结束。可选择模拟键入、粘贴或仅复制。</p>
+        <h3 data-en="Dictate on Android">用手机听写</h3>
+        <p data-en="Tap or hold the floating mic to dictate. Copy the result or enable the accessibility service to insert it into the focused field.">点按或长按悬浮球即可听写。默认复制结果，开启无障碍服务后可直接填入输入框。</p>
+        <h3 data-en="Clean up a draft">整理口语</h3>
+        <p data-en="Remove fillers and repetitions, tidy punctuation and apply a glossary offline. Optional polishing runs with local Ollama or sends the text to your chosen cloud provider.">离线去除语气词和重复，整理标点、转换繁简、替换自定义术语。可选本地 Ollama 润色。若启用云端润色，文本将发送给你选择的服务。</p>
       </div>
-      <p class="version" id="version"></p>
       <div class="shots">
-        <img src="assets/screen-home.png" alt="OpenSpeak main window">
-        <img class="pill" src="assets/screen-pill.png" alt="Recording pill">
+        <img src="assets/screen-home.png" alt="OpenSpeak 听写主界面 / Dictation window" width="1000" height="700" loading="lazy">
+        <img src="assets/screen-pill.png" alt="实时转写浮条 / Live transcript" width="460" height="72" loading="lazy">
       </div>
     </section>
-
-    <section id="features" class="grid">
-      <article>
-        <span class="ico">🔒</span>
-        <h3 data-zh="完全离线" data-en="Fully offline">完全离线</h3>
-        <p data-zh="基于 sherpa-onnx 在本机识别，音频从不离开你的电脑或手机。" data-en="Recognition runs locally with sherpa-onnx; audio never leaves your device.">基于 sherpa-onnx 在本机识别，音频从不离开你的电脑或手机。</p>
-      </article>
-      <article>
-        <span class="ico">⚡</span>
-        <h3 data-zh="快" data-en="Fast">快</h3>
-        <p data-zh="SenseVoice 在普通 CPU 上 5 秒语音约 0.1 秒出字；NVIDIA 显卡可一键开启 CUDA 加速大模型。" data-en="SenseVoice transcribes 5 s of speech in ~0.1 s on a CPU; one click enables CUDA for larger models.">SenseVoice 在普通 CPU 上 5 秒语音约 0.1 秒出字；NVIDIA 显卡可一键开启 CUDA 加速大模型。</p>
-      </article>
-      <article>
-        <span class="ico">⌨️</span>
-        <h3 data-zh="任何应用都能用" data-en="Works everywhere">任何应用都能用</h3>
-        <p data-zh="按住右 Ctrl 说话（可自定义），松开后逐字键入当前窗口；也支持“按一下开始/结束”。" data-en="Hold Right Ctrl (configurable) and release to type into the focused window — or press to toggle.">按住右 Ctrl 说话（可自定义），松开后逐字键入当前窗口；也支持“按一下开始/结束”。</p>
-      </article>
-      <article>
-        <span class="ico">🌏</span>
-        <h3 data-zh="多语种" data-en="Multilingual">多语种</h3>
-        <p data-zh="中文、英文、日语、韩语、粤语自动识别，自带标点与数字规整，可选繁转简。" data-en="Chinese, English, Japanese, Korean and Cantonese with punctuation and number formatting.">中文、英文、日语、韩语、粤语自动识别，自带标点与数字规整，可选繁转简。</p>
-      </article>
-      <article>
-        <span class="ico">📱</span>
-        <h3 data-zh="Android 悬浮球" data-en="Android bubble">Android 悬浮球</h3>
-        <p data-zh="在任意 App 上方点按或长按悬浮球说话，结果自动复制或直接写入输入框。" data-en="Tap or hold a floating mic over any app; results are copied or inserted directly.">在任意 App 上方点按或长按悬浮球说话，结果自动复制或直接写入输入框。</p>
-      </article>
-      <article>
-        <span class="ico">✨</span>
-        <h3 data-zh="自动纠错与润色" data-en="Typo fixing &amp; polish">自动纠错与润色</h3>
-        <p data-zh="离线去除语气词、口吃重复，规范标点与术语，自定义词典；可接入本地 Ollama 或云端大模型改正同音错别字。" data-en="Offline filler/stutter removal, tidy punctuation, a custom dictionary — plus optional AI (local Ollama or cloud) to fix homophone typos.">离线去除语气词、口吃重复，规范标点与术语，自定义词典；可接入本地 Ollama 或云端大模型改正同音错别字。</p>
-      </article>
-    </section>
-
-    <section id="mics" class="band">
-      <h2 data-zh="为创作者麦克风调校" data-en="Tuned for creator microphones">为创作者麦克风调校</h2>
-      <p data-zh="插入接收器即自动识别并切换；双发射器可按左/右声道（TX1 / TX2）分别拾音，内置自动增益让领夹麦也清晰可辨。"
-         data-en="Plug in a receiver and OpenSpeak switches to it. Pick TX1/TX2 via left/right channel on dual kits; built-in auto gain keeps lavalier mics clear.">
-        插入接收器即自动识别并切换；双发射器可按左/右声道（TX1 / TX2）分别拾音，内置自动增益让领夹麦也清晰可辨。</p>
-      <div class="chips">
-        <span>DJI Mic 2 / Mic Mini</span><span>Godox MoveLink / Virso</span><span>Insta360 Mic Air</span>
-        <span>RØDE Wireless GO / PRO</span><span>Hollyland Lark</span><span>Saramonic Blink</span><span>BOYA</span><span>Shure MV7</span>
+    <section id="mics">
+      <h2 data-en="Connect a mic">连接麦克风</h2>
+      <div>
+        <p data-en="Plug in a supported receiver to switch automatically. On dual kits, pick left or right to isolate TX1 or TX2. Use auto gain for quieter lavalier microphones.">插入受支持的接收器即可自动切换。双发射器可选左声道或右声道，单独拾取 TX1 或 TX2 的声音。领夹麦音量较小时可使用自动增益。</p>
+        <details>
+          <summary data-en="View supported microphones">查看适配麦克风</summary>
+          <p>DJI Mic 2 / Mic Mini · Godox MoveLink / Virso · Insta360 Mic Air · RØDE Wireless GO / PRO · Hollyland Lark · Saramonic Blink · BOYA · Shure MV7</p>
+        </details>
       </div>
     </section>
-
     <section id="models">
-      <h2 data-zh="可选模型" data-en="Models">可选模型</h2>
+      <div>
+        <h2 data-en="Choose a model">选择识别模型</h2>
+        <p data-en="After setup, download a model from the Models tab. For NVIDIA GPUs, you can install the optional CUDA package.">首次启动后，在「模型」页下载一个模型。有 NVIDIA 显卡时可按需安装 CUDA 加速包。</p>
+      </div>
       <table>
-        <thead><tr><th data-zh="模型" data-en="Model">模型</th><th data-zh="大小" data-en="Size">大小</th><th data-zh="特点" data-en="Notes">特点</th></tr></thead>
+        <thead><tr><th data-en="Model">模型</th><th data-en="Size">大小</th><th data-en="Best for">适用场景</th></tr></thead>
         <tbody>
-          <tr><td>SenseVoice Small</td><td>228 MB</td><td data-zh="默认；中英日韩粤，带标点，CPU 即可" data-en="Default; zh/en/ja/ko/yue, punctuated, CPU-friendly">默认；中英日韩粤，带标点，CPU 即可</td></tr>
-          <tr><td>Paraformer 中文 Small</td><td>79 MB</td><td data-zh="超轻量，适合低配手机" data-en="Tiny, for low-end phones">超轻量，适合低配手机</td></tr>
-          <tr><td>FireRed-ASR2 CTC</td><td>496 MB</td><td data-zh="中英文高精度，建议 GPU" data-en="High-accuracy zh/en, GPU recommended">中英文高精度，建议 GPU</td></tr>
-          <tr><td>Qwen3-ASR 0.6B</td><td>837 MB</td><td data-zh="语音大模型，多语种，建议 GPU" data-en="Speech LLM, multilingual, GPU recommended">语音大模型，多语种，建议 GPU</td></tr>
+          <tr><th scope="row">SenseVoice Small</th><td>228&nbsp;MB</td><td data-en="Default model for Mandarin, English, Japanese, Korean and Cantonese. Adds punctuation and runs on CPU.">默认模型。支持中英日韩粤，自动添加标点，普通 CPU 即可运行。</td></tr>
+          <tr><th scope="row">Paraformer Small</th><td>79&nbsp;MB</td><td data-en="Mandarin, for phones with limited storage.">中文识别，适合存储空间有限的手机。</td></tr>
+          <tr><th scope="row">FireRed-ASR2 CTC</th><td>496&nbsp;MB</td><td data-en="High-accuracy Mandarin and English. A GPU is recommended.">中英文高精度识别，建议使用 GPU。</td></tr>
+          <tr><th scope="row">Qwen3-ASR 0.6B</th><td>837&nbsp;MB</td><td data-en="Multilingual speech model. A GPU is recommended.">多语种语音大模型，建议使用 GPU。</td></tr>
         </tbody>
       </table>
     </section>
-
-    <section id="download" class="band">
-      <h2 data-zh="下载" data-en="Download">下载</h2>
-      <div class="downloads">
-        <a class="dl" data-asset="windows-x64-setup.exe" href="https://github.com/QianYuan1437/OpenSpeak/releases/latest">
-          <strong>Windows</strong><span data-zh="10 / 11 x64 安装包" data-en="10 / 11 x64 installer">10 / 11 x64 安装包</span></a>
-        <a class="dl" data-asset="linux-amd64.deb" href="https://github.com/QianYuan1437/OpenSpeak/releases/latest">
-          <strong>Linux</strong><span data-zh=".deb（Ubuntu 24.04+，X11）" data-en=".deb (Ubuntu 24.04+, X11)">.deb（Ubuntu 24.04+，X11）</span></a>
-        <a class="dl" data-asset="android-arm64-v8a.apk" href="https://github.com/QianYuan1437/OpenSpeak/releases/latest">
-          <strong>Android</strong><span data-zh="7.0+ arm64 APK" data-en="7.0+ arm64 APK">7.0+ arm64 APK</span></a>
+    <section id="download">
+      <div>
+        <h2 data-en="Get OpenSpeak">下载 OpenSpeak</h2>
+        <p id="version" aria-live="polite">v0.1.7</p>
+        <a href="https://github.com/QianYuan1437/OpenSpeak/releases" data-en="All versions and portable builds">全部版本和绿色版</a>
       </div>
-      <p class="muted"><a href="https://github.com/QianYuan1437/OpenSpeak/releases" data-zh="全部版本与绿色版 →" data-en="All releases & portable builds →">全部版本与绿色版 →</a></p>
+      <div>
+        <a class="dl" href="https://github.com/QianYuan1437/OpenSpeak/releases/download/v0.1.7/OpenSpeak-0.1.7-windows-x64-setup.exe" data-asset="windows-x64-setup.exe">
+          <strong>Windows</strong><span data-en="10 / 11 x64 installer">10 / 11 x64 安装包</span>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        </a>
+        <a class="dl" href="https://github.com/QianYuan1437/OpenSpeak/releases/download/v0.1.7/OpenSpeak-0.1.7-linux-amd64.deb" data-asset="linux-amd64.deb">
+          <strong>Linux</strong><span data-en="Ubuntu 24.04+ · X11 · .deb">Ubuntu 24.04+ · X11 · .deb</span>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        </a>
+        <a class="dl" href="https://github.com/QianYuan1437/OpenSpeak/releases/download/v0.1.7/OpenSpeak-0.1.7-android-arm64-v8a.apk" data-asset="android-arm64-v8a.apk">
+          <strong>Android</strong><span data-en="7.0+ · arm64 APK">7.0+ · arm64 APK</span>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        </a>
+        <p data-en="Global typing on Linux requires X11. On Wayland, dictate in the app and copy the result.">Linux 全局输入需要 X11。使用 Wayland 时，可以在应用内听写并复制结果。</p>
+      </div>
     </section>
   </main>
-
   <footer>
-    <p>MIT © QianYuan1437 · <span data-zh="识别引擎" data-en="Engine">识别引擎</span> <a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a></p>
+    <span>MIT © QianYuan1437</span>
+    <span><span data-en="Engine">识别引擎</span> <a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a></span>
   </footer>
-
-  <script>
-    const btn = document.getElementById('lang');
-    function apply(lang) {
-      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
-      document.querySelectorAll('[data-zh]').forEach(el => { el.textContent = el.dataset[lang]; });
-      btn.textContent = lang === 'zh' ? 'EN' : '中文';
-      localStorage.setItem('lang', lang);
-    }
-    apply(localStorage.getItem('lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en'));
-    btn.onclick = () => apply(document.documentElement.lang === 'en' ? 'zh' : 'en');
-
-    // Point download buttons straight at the newest release assets.
-    fetch('https://api.github.com/repos/QianYuan1437/OpenSpeak/releases?per_page=10')
-      .then(r => r.ok ? r.json() : [])
-      .then(list => {
-        const rel = list.find(r => !r.draft && !r.prerelease) || list.find(r => !r.draft);
-        if (!rel) return;
-        document.getElementById('version').textContent = rel.tag_name === 'latest' ? rel.name : 'OpenSpeak ' + rel.tag_name;
-        document.querySelectorAll('.dl').forEach(a => {
-          const asset = rel.assets.find(x => x.name.endsWith(a.dataset.asset));
-          if (asset) a.href = asset.browser_download_url;
-        });
-      })
-      .catch(() => {});
-  </script>
 </body>
 </html>
